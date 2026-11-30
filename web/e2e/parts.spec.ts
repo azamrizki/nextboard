@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './hub';
+import { SSHD } from './sshd';
+import { endConsoles, twoParts } from './two-parts';
 
 // A project in several folders, on one machine or more (docs/API-board.md §1, ROADMAP #49). All
 // parts are equal (v0.9.0-beta.2): none is "Main", and any one is renamed, moved or removed while
@@ -194,4 +196,55 @@ test('a project merges into another, its old link opens there, and a part splits
   await expect(parts.getByRole('listitem')).toHaveCount(1);
   await page.getByRole('dialog', { name: `Parts of ${a.name}` }).getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: `Actions for ${b.name}` })).toBeVisible();
+});
+
+test('a part is added on the machine the project is on, not This PC', async ({ page, hub }) => {
+  test.skip(!SSHD.available(), 'no /usr/sbin/sshd');
+  const sshd = await SSHD.start();
+  try {
+    const mid = await sshd.machine(hub, `vipbox-${process.pid.toString(36)}`);
+    const base = mkdtempSync(join(process.env.NEXTBOARD_E2E_ROOT!, 'public_html-'));
+    for (const d of ['backend', 'frontend', 'minigames']) mkdirSync(join(base, d));
+    const made = await hub.call('POST', '/api/projects', { name: `Vip ${Date.now().toString(36)}`, machineId: mid, path: join(base, 'backend'), partName: 'backend', parts: [{ name: 'frontend', machineId: mid, path: join(base, 'frontend') }] });
+    const p = made.project ?? made;
+
+    await page.goto('/');
+    await page.getByRole('button', { name: `Actions for ${p.name}` }).click();
+    await page.getByRole('menuitem', { name: 'Parts…' }).click();
+    const add = page.getByRole('dialog', { name: `Parts of ${p.name}` }).getByRole('form', { name: 'Add a part' });
+    await expect(add.getByLabel('Machine')).toHaveValue(mid);
+    await add.getByLabel('Part name').fill('minigames');
+    await add.getByLabel('Folder').fill(join(base, 'minigames'));
+    await add.getByRole('button', { name: 'Add part' }).click();
+    await expect(page.getByText(`minigames is now a part of ${p.name}.`)).toBeVisible();
+    const parts = (await hub.call('GET', '/api/projects')).find((x: any) => x.id === p.id).parts;
+    expect(parts.map((pt: any) => `${pt.name}@${pt.machineId}`)).toEqual([`backend@${mid}`, `frontend@${mid}`, `minigames@${mid}`]);
+  } finally {
+    sshd.stop();
+  }
+});
+
+test('removing a part with consoles in it offers to close them first', async ({ page, hub }) => {
+  const p = await twoParts(hub, 'Busy');
+  const s = await hub.call('POST', '/api/sessions', { agent: 'shell', workspaceId: p.wid, partId: p.front.id });
+  const root = await hub.call('POST', '/api/sessions', { agent: 'shell', workspaceId: p.wid, root: true });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: `Actions for ${p.name}` }).click();
+    await page.getByRole('menuitem', { name: 'Parts…' }).click();
+    const dialog = page.getByRole('dialog', { name: `Parts of ${p.name}` });
+    await dialog.getByRole('button', { name: 'Remove part frontend' }).click();
+
+    // only the console in that part: a root console does not hold a part
+    const confirm = page.getByRole('dialog', { name: 'Close the console in frontend and remove it?' });
+    await expect(confirm.getByRole('listitem')).toHaveText([`@${s.handle}`]);
+    await confirm.getByRole('button', { name: 'Close and remove' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(dialog.getByRole('list', { name: `Parts of ${p.name}` }).getByRole('listitem')).toHaveCount(1);
+    const left = ((await hub.call('GET', '/api/sessions')) as any[]).filter((x) => x.workspaceId === p.wid).map((x) => x.id);
+    expect(left).toEqual([root.id]);
+    expect((await hub.call('GET', '/api/projects')).find((x: any) => x.id === p.id).parts.map((pt: any) => pt.name)).toEqual(['admin']);
+  } finally {
+    await endConsoles(hub, p.wid);
+  }
 });

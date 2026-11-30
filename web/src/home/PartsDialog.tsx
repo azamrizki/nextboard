@@ -15,8 +15,8 @@ import { Modal } from '../components/Modal';
 import { NAME_MAX } from '../components/ProjectBar';
 import { toast } from '../components/Toast';
 import { partErrorText, partNameProblem, projectParts } from '../lib/parts';
-import type { Project, ProjectPart } from '../lib/types';
-import { store, useMachines } from '../store';
+import type { Project, ProjectPart, Session } from '../lib/types';
+import { store, useMachines, useSessions } from '../store';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FolderPath } from './FolderPath';
 import { MergeDialog } from './MergeDialog';
@@ -33,6 +33,11 @@ export function PartsDialog({ project, onClose }: { project: Project; onClose: (
   const [busy, setBusy] = useState('');
   const [merging, setMerging] = useState(false);
   const [splitting, setSplitting] = useState<ProjectPart | null>(null);
+  // a part with consoles in it: they are closed first, when the owner says so (the hub keeps a
+  // part that consoles work in: 409 part_busy)
+  const [removing, setRemoving] = useState<{ part: ProjectPart; consoles: Session[] } | null>(null);
+  const sessions = useSessions();
+  const consolesIn = (pt: ProjectPart) => sessions.filter((s) => s.projectId === project.id && s.partId === pt.id);
 
   /** Runs one change and takes the project the hub answers with. */
   const change = async (what: string, run: () => Promise<Project>) => {
@@ -89,7 +94,11 @@ export function PartsDialog({ project, onClose }: { project: Project; onClose: (
             onRename={(name) => change('rename', () => api.updatePart(project.id, pt.id, { name }))}
             onReadOnly={(readOnly) => change('readOnly', () => api.updatePart(project.id, pt.id, { readOnly }))}
             onMove={(index) => void change('move', () => api.updatePart(project.id, pt.id, { index }))}
-            onRemove={() => void change('remove', () => api.deletePart(project.id, pt.id))}
+            onRemove={() => {
+              const consoles = consolesIn(pt);
+              if (consoles.length) setRemoving({ part: pt, consoles });
+              else void change('remove', () => api.deletePart(project.id, pt.id));
+            }}
             onBlocked={(blocked) => change('blocked', () => api.updatePart(project.id, pt.id, { blocked }))}
             onSplit={() => setSplitting(pt)}
             index={i}
@@ -103,6 +112,39 @@ export function PartsDialog({ project, onClose }: { project: Project; onClose: (
       </div>
       <AddPart project={project} onAdded={(p) => store.upsertProject(p)} />
       {merging && <MergeDialog project={project} onClose={() => setMerging(false)} />}
+      {removing && (
+        <ConfirmDialog
+          title={`Close ${removing.consoles.length === 1 ? 'the console' : `${removing.consoles.length} consoles`} in ${removing.part.name} and remove it?`}
+          confirmLabel="Close and remove"
+          danger
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => {
+            for (const s of removing.consoles) {
+              try {
+                await api.deleteSession(s.id);
+              } catch (err) {
+                if (!(err instanceof ApiError && err.status === 404)) throw new Error(`Could not close ${s.handle ? `@${s.handle}` : s.name}: ${errorMessage(err)}`);
+              }
+              store.removeSession(s.id);
+            }
+            try {
+              store.upsertProject(await api.deletePart(project.id, removing.part.id));
+            } catch (err) {
+              throw new Error(partError(err));
+            }
+          }}
+        >
+          <p>
+            {removing.consoles.length === 1 ? 'This console works' : 'These consoles work'} in <strong>{removing.part.name}</strong>, so {removing.consoles.length === 1 ? 'it closes' : 'they close'} first:
+          </p>
+          <ul className="part-consoles">
+            {removing.consoles.map((s) => (
+              <li key={s.id}>{s.handle ? `@${s.handle}` : s.name}</li>
+            ))}
+          </ul>
+          <p>What runs in them stops. An agent’s conversation stays saved by its CLI, so it can be resumed later from a new console. The part’s folder stays on disk.</p>
+        </ConfirmDialog>
+      )}
       {splitting && (
         <ConfirmDialog
           title={`Make ${splitting.name} a project of its own?`}
@@ -293,7 +335,8 @@ function PartRow({
 
 function AddPart({ project, onAdded }: { project: Project; onAdded: (p: Project) => void }) {
   const machines = useMachines();
-  const [machineId, setMachineId] = useState(machines[0]?.id ?? 'local');
+  // where the project's parts are: a project on a server gets its next part there too
+  const [machineId, setMachineId] = useState(() => projectParts(project).at(-1)?.machineId ?? project.machineId ?? machines[0]?.id ?? 'local');
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
   const [browsing, setBrowsing] = useState(false);

@@ -1183,6 +1183,12 @@
   padding: 0;
   list-style: none;
 }
+/* the consoles that close before their part is removed */
+.part-consoles {
+  margin: var(--s-2) 0 var(--s-3);
+  padding-left: var(--s-5);
+  font-weight: var(--fw-medium);
+}
 .part-row {
   display: flex;
   align-items: center;
