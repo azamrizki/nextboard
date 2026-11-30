@@ -42,7 +42,8 @@ var (
 type Config struct {
 	// Engine is the agent's engine (EngineClaude, EngineCodex).
 	Engine string
-	// HistoryPath is the chat's file (JSON lines), kept across restarts. "" = memory only.
+	// HistoryPath is the chat's file (JSON lines), kept across restarts. "" = memory only. The
+	// pictures tools return are kept beside it (ImagesDir); in memory only, none are.
 	HistoryPath string
 	// Start starts the CLI; resume: continue its conversation. argv turns the agent's own
 	// launch into the engine's command line.
@@ -681,7 +682,7 @@ func (d *Driver) handle(gen int, eng engine, b []byte) {
 				}
 			}
 			if old, ok := d.index[it.ID]; ok && d.items[old].Tool != nil && it.Tool != nil {
-				it.Tool.Output, it.Tool.Status = d.items[old].Tool.Output, d.items[old].Tool.Status
+				it.Tool.Output, it.Tool.Status, it.Tool.Images = d.items[old].Tool.Output, d.items[old].Tool.Status, d.items[old].Tool.Images
 			}
 			d.upsertLocked(it)
 			d.persistLocked(record{Item: &it})
@@ -694,6 +695,9 @@ func (d *Driver) handle(gen int, eng engine, b []byte) {
 			it := d.items[i]
 			t := *it.Tool
 			t.Output = clipOutput(e.text)
+			if len(e.images) > 0 && d.cfg.HistoryPath != "" {
+				t.Images = saveImages(ImagesDir(d.cfg.HistoryPath), e.id, e.images)
+			}
 			switch {
 			case d.denied[e.id]:
 				t.Status = ToolDenied

@@ -83,6 +83,9 @@ type Tool struct {
 	Status string          `json:"status"`
 	// Clipped: Input or Output was too long and was cut.
 	Clipped bool `json:"clipped,omitempty"`
+	// Images: the pictures of the result that were kept (an "[image]" in Output each), in order,
+	// by file name: GET /api/sessions/{id}/nextcode/images/{name} (images.go).
+	Images []string `json:"images,omitempty"`
 }
 
 // Request kinds.

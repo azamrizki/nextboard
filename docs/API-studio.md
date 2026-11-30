@@ -662,6 +662,7 @@ Applies to consoles (tiles and the workbench's terminal panel), order inputs (or
 |---|---|---|---|
 | POST | `/api/sessions/{id}/attach?name=` | raw bytes, `Content-Encoding: gzip` allowed (max 20 MB) | `Stat` on the machine where the console runs |
 | POST | `/api/projects/{id}/attach?name=` | raw bytes, `Content-Encoding: gzip` allowed (max 20 MB) | `Stat` on This PC, where the agent runs |
+| GET | `/api/sessions/{id}/attach/{name}` | — | one file of the console's folder on This PC, for its chat (a NextCode message's pasted files), with the same rules as the project's below. `{name}` is the base name of the `path` the POST gave (`<data>/attachments/<sessionId>/<name>`), escaped as a path segment (it may hold letters of any script). A console on a server keeps its files there: nothing of them is served (`404`). |
 | GET | `/api/projects/{id}/attach/{name}` | — | that file's bytes, for the thread. `Content-Security-Policy: sandbox`; only names the hub can hand out, in that project's folder, without following symlinks out. The ordinary file API stays closed for the hub's data folder. |
 
 `400` empty file, `404` session/project does not exist, `413` more than 20 MB.

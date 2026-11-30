@@ -46,6 +46,10 @@ func (s *Session) IsNextCode() bool {
 
 func (m *Manager) chatHistoryPath(id string) string { return m.st.Path("nextcode", id+".jsonl") }
 
+// ChatImagesDir is the folder of the pictures the tools of console id's chat returned
+// (nextcode.ImagesDir); it goes with the console.
+func (m *Manager) ChatImagesDir(id string) string { return nextcode.ImagesDir(m.chatHistoryPath(id)) }
+
 // nextcodeState is where NextCode's own agent keeps its conversations (NEXTCODE_STATE), one
 // <conversation id>.json each and its own files beside it (<id>.*.json).
 func (m *Manager) nextcodeState() string { return m.st.Path("nextcode", "api") }

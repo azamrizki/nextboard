@@ -135,6 +135,7 @@ func (s *Server) routes() {
 	authed("POST /api/projects/{id}/wake", s.handleProjectWake)
 	authed("POST /api/sessions/{id}/input", s.handleSessionInput)
 	authed("POST /api/sessions/{id}/attach", s.handleSessionAttach)
+	authed("GET /api/sessions/{id}/attach/{name}", s.handleSessionAttachRaw)
 	authed("GET /api/projects/{id}/uptime", s.handleUptimeList)
 	authed("POST /api/projects/{id}/uptime", s.handleUptimeCreate)
 	authed("PUT /api/projects/{id}/uptime/settings", s.handleUptimeSettings)

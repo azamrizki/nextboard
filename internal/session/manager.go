@@ -1324,6 +1324,7 @@ func (m *Manager) Delete(id string) error {
 	m.mu.Unlock()
 	_ = os.Remove(m.scrollbackPath(id))
 	_ = os.Remove(m.chatHistoryPath(id))
+	_ = os.RemoveAll(m.ChatImagesDir(id))
 	if sp := s.Spec(); m.agentFor(sp).ProviderOnly() {
 		m.removeConversation(sp.AgentSessionID)
 	}

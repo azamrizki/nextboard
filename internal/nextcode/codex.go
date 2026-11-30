@@ -643,8 +643,9 @@ func codexTool(it codexItem) (string, json.RawMessage) {
 	return "", nil
 }
 
-// codexResult is a completed tool item's output and whether it failed.
-func codexResult(it codexItem) (string, bool) {
+// codexResult is a completed tool item's output and whether it failed; an MCP tool's result
+// may hold pictures too.
+func codexResult(it codexItem) (string, []toolImage, bool) {
 	failed := it.Status == "failed" || it.Status == "declined"
 	switch it.Type {
 	case "commandExecution":
@@ -652,7 +653,7 @@ func codexResult(it codexItem) (string, bool) {
 		if it.AggregatedOutput != nil {
 			out = *it.AggregatedOutput
 		}
-		return out, failed || (it.ExitCode != nil && *it.ExitCode != 0)
+		return out, nil, failed || (it.ExitCode != nil && *it.ExitCode != 0)
 	case "fileChange":
 		var b strings.Builder
 		for _, c := range it.Changes {
@@ -671,17 +672,18 @@ func codexResult(it codexItem) (string, bool) {
 				b.WriteString("Updated " + c.Path)
 			}
 		}
-		return b.String(), failed
+		return b.String(), nil, failed
 	case "mcpToolCall":
 		if it.Error != nil {
-			return it.Error.Message, true
+			return it.Error.Message, nil, true
 		}
 		if it.Result != nil {
-			return toolOutput(it.Result.Content), failed
+			text, imgs := toolOutput(it.Result.Content)
+			return text, imgs, failed
 		}
-		return "", failed
+		return "", nil, failed
 	}
-	return "", failed
+	return "", nil, failed
 }
 
 func (e *codexEngine) itemLocked(started bool, raw json.RawMessage) []ev {
@@ -721,8 +723,8 @@ func (e *codexEngine) itemLocked(started bool, raw json.RawMessage) []ev {
 			out = append(out, call())
 		}
 		delete(e.inputs, it.ID)
-		text, failed := codexResult(it)
-		return append(out, ev{kind: evResult, id: it.ID, text: text, isError: failed})
+		text, imgs, failed := codexResult(it)
+		return append(out, ev{kind: evResult, id: it.ID, text: text, images: imgs, isError: failed})
 	case "contextCompaction":
 		if !started {
 			return []ev{{kind: evNotice, text: "The conversation was compacted."}}

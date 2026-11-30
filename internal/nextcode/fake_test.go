@@ -2,6 +2,7 @@ package nextcode
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -219,6 +220,19 @@ func fakeClaude() {
 			toolResult("toolu_b", "a\nb", false, "toolu_t")
 			toolResult("toolu_t", "found a and b", false, nil)
 			text(msg+"b", "the sub-agent found a and b")
+			result("success", false, "")
+		case "image":
+			// a screenshot tool: two pictures, one of a type not kept, and text
+			png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake"))
+			toolUse(msg, "toolu_img", "mcp__browser__screenshot", map[string]any{}, nil)
+			emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{
+				map[string]any{"type": "tool_result", "tool_use_id": "toolu_img", "content": []any{
+					map[string]any{"type": "text", "text": "the page"},
+					map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": png}},
+					map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/svg+xml", "data": png}},
+					map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": png}},
+				}}}}, "parent_tool_use_id": nil, "session_id": conv})
+			text(msg+"b", "looked")
 			result("success", false, "")
 		case "hook":
 			emit(map[string]any{"type": "control_request", "request_id": "req_h", "request": map[string]any{"subtype": "hook_callback", "callback_id": "x"}})

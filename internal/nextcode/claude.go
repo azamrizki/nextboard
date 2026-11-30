@@ -33,6 +33,7 @@ type ev struct {
 	item                        *Item
 	// tool result
 	isError bool
+	images  []toolImage
 	req     *Request
 	// init
 	conv, model, mode string
@@ -398,7 +399,8 @@ func (e *claudeEngine) assistant(raw json.RawMessage, parent string) []ev {
 		kind := blockKind(b.Type)
 		if kind == "" {
 			if strings.HasSuffix(b.Type, "_tool_result") && b.ToolUseID != "" { // a server tool's result (web search)
-				out = append(out, ev{kind: evResult, id: b.ToolUseID, text: toolOutput(b.Content)})
+				text, imgs := toolOutput(b.Content)
+				out = append(out, ev{kind: evResult, id: b.ToolUseID, text: text, images: imgs})
 			}
 			continue
 		}
@@ -459,7 +461,8 @@ func (e *claudeEngine) user(raw json.RawMessage, parent string) []ev {
 	for _, b := range blocks {
 		switch b.Type {
 		case "tool_result":
-			out = append(out, ev{kind: evResult, id: b.ToolUseID, text: toolOutput(b.Content), isError: b.IsError})
+			text, imgs := toolOutput(b.Content)
+			out = append(out, ev{kind: evResult, id: b.ToolUseID, text: text, images: imgs, isError: b.IsError})
 		case "text":
 			if parent != "" && b.Text != "" {
 				out = append(out, ev{kind: evItem, item: &Item{Kind: KindPrompt, Text: b.Text, Parent: parent}})
@@ -469,18 +472,21 @@ func (e *claudeEngine) user(raw json.RawMessage, parent string) []ev {
 	return out
 }
 
-// toolOutput is a tool result's content as text.
-func toolOutput(raw json.RawMessage) string {
+// toolOutput is a tool result's content as text, an image "[image]", and the pictures in it
+// that are kept (images.go).
+func toolOutput(raw json.RawMessage) (string, []toolImage) {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
-		return s
+		return s, nil
 	}
 	var parts []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		imageBlock
 	}
 	if json.Unmarshal(raw, &parts) == nil {
 		var b strings.Builder
+		var imgs []toolImage
 		for _, p := range parts {
 			switch p.Type {
 			case "text":
@@ -490,14 +496,19 @@ func toolOutput(raw json.RawMessage) string {
 				b.WriteString(p.Text)
 			case "image":
 				b.WriteString("[image]")
+				if len(imgs) < maxImages {
+					if img, ok := p.decode(); ok {
+						imgs = append(imgs, img)
+					}
+				}
 			}
 		}
-		return b.String()
+		return b.String(), imgs
 	}
 	if len(raw) == 0 || string(raw) == "null" {
-		return ""
+		return "", nil
 	}
-	return string(raw)
+	return string(raw), nil
 }
 
 func (e *claudeEngine) controlRequest(id string, raw json.RawMessage) []ev {

@@ -186,17 +186,35 @@ func (s *Server) handleProjectAttach(w http.ResponseWriter, r *http.Request, p *
 // folder and nothing else. It holds what the user pasted, so like fs/raw it never runs
 // on the hub's origin.
 func (s *Server) handleProjectAttachRaw(w http.ResponseWriter, r *http.Request, p *principal) {
-	id, name := r.PathValue("id"), r.PathValue("name")
+	id := r.PathValue("id")
 	if _, ok := s.projects.Get(id); !ok {
 		writeErrCode(w, http.StatusNotFound, "project_not_found", "project not found")
 		return
 	}
+	s.serveAttachment(w, r, "project-"+id)
+}
+
+// handleSessionAttachRaw serves a file pasted into a console (POST /api/sessions/{id}/attach),
+// for its chat: one name in the console's paste folder on This PC, as handleProjectAttachRaw
+// does. A console on a server keeps its files there, and nothing of them is served here.
+func (s *Server) handleSessionAttachRaw(w http.ResponseWriter, r *http.Request, p *principal) {
+	id := r.PathValue("id")
+	if _, ok := s.sessions.Info(id); !ok {
+		writeErr(w, http.StatusNotFound, session.ErrNotFound.Error())
+		return
+	}
+	s.serveAttachment(w, r, id)
+}
+
+// serveAttachment serves the file {name} of This PC's paste folder key, and nothing else.
+func (s *Server) serveAttachment(w http.ResponseWriter, r *http.Request, key string) {
+	name := r.PathValue("name")
 	notFound := func() { writeErr(w, http.StatusNotFound, "file not found") }
-	if !attachID.MatchString(id) || name != attachName(name) {
+	if !attachID.MatchString(key) || name != attachName(name) {
 		notFound()
 		return
 	}
-	f, err := os.OpenInRoot(s.st.Path("attachments", "project-"+id), name)
+	f, err := os.OpenInRoot(s.st.Path("attachments", key), name)
 	if err != nil {
 		notFound()
 		return

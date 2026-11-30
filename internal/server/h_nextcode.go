@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -24,6 +27,7 @@ func (s *Server) nextcodeRoutes(authed func(string, handler)) {
 	authed("POST /api/sessions/{id}/nextcode/interrupt", s.handleNextCodeInterrupt)
 	authed("PUT /api/sessions/{id}/nextcode/mode", s.handleNextCodeMode)
 	authed("PUT /api/sessions/{id}/nextcode/model", s.handleNextCodeModel)
+	authed("GET /api/sessions/{id}/nextcode/images/{name}", s.handleNextCodeImage)
 }
 
 // nextcodeDriver is the driver of the console in the path, or writes why there is none.
@@ -195,6 +199,44 @@ func (s *Server) handleNextCodeModel(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": d.Status()})
+}
+
+// handleNextCodeImage serves a picture a tool of the chat returned (Tool.Images): one name of
+// the chat's pictures folder and nothing else, whether its CLI runs or not. A name is never
+// given twice to other bytes, so it may be kept; like fs/raw it never runs on the hub's origin.
+func (s *Server) handleNextCodeImage(w http.ResponseWriter, r *http.Request, p *principal) {
+	id, name := r.PathValue("id"), r.PathValue("name")
+	sess, ok := s.sessions.Get(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, session.ErrNotFound.Error())
+		return
+	}
+	if !sess.IsNextCode() {
+		writeErrCode(w, http.StatusConflict, "not_nextcode", session.ErrNotNextCode.Error())
+		return
+	}
+	notFound := func() { writeErr(w, http.StatusNotFound, "image not found") }
+	if !nextcode.ImageName.MatchString(name) {
+		notFound()
+		return
+	}
+	f, err := os.OpenInRoot(s.sessions.ChatImagesDir(id), name)
+	if err != nil {
+		notFound()
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		notFound()
+		return
+	}
+	hd := w.Header()
+	hd.Set("Content-Type", nextcode.ImageTypes[strings.TrimPrefix(path.Ext(name), ".")])
+	hd.Set("X-Content-Type-Options", "nosniff")
+	hd.Set("Content-Security-Policy", "sandbox")
+	hd.Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 
 // handleNextCodeWS streams the chat: a "snapshot" frame first, then every change (nextcode.Frame
