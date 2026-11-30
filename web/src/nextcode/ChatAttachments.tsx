@@ -4,13 +4,14 @@
 // page is open, like the draft, so they follow the chat between the board, a Code view tab and a
 // phone. On send their paths go on the message's last line (attach.ts).
 
-import { useSyncExternalStore, type RefObject } from 'react';
+import { useContext, useSyncExternalStore, type RefObject } from 'react';
 import { api } from '../api';
 import { loadImageSize, sendPasted } from '../board/files';
 import { isImagePath } from '../board/kinds';
 import { Icon } from '../components/Icon';
 import { formatBytes } from '../git/common';
 import type { AttachedPath } from './attach';
+import { NcPlace, Thumb } from './Rich';
 import '../styles/orch.css';
 
 export interface ChatAttachment {
@@ -154,18 +155,33 @@ export function ComposerChips({ att, inputRef }: { att: ChatAttachments; inputRe
   );
 }
 
-/** The files of a sent message, under its text: names only (the hub keeps no viewable copy of a console's files). */
+/** The files of a sent message, under its text: pictures as thumbnails (GET /api/sessions/{id}/attach/{name}), other files by name. */
 export function SentFiles({ files }: { files: AttachedPath[] }) {
+  const place = useContext(NcPlace);
+  const pics = place ? files.filter((f) => isImagePath(f.name)) : [];
+  const rest = files.filter((f) => !pics.includes(f));
+  const url = (f: AttachedPath) => `/api/sessions/${encodeURIComponent(place!.sessionId)}/attach/${encodeURIComponent(f.path.slice(f.path.lastIndexOf('/') + 1))}`;
   return (
-    <ul className="nc-sent-files" aria-label="Attached files">
-      {files.map((f) => (
-        <li key={f.path} className="attach-chip" title={f.path}>
-          <span className="attach-thumb">
-            <Icon name={isImagePath(f.name) ? 'image' : 'file'} />
-          </span>
-          <span className="attach-name truncate">{f.name}</span>
-        </li>
-      ))}
-    </ul>
+    <>
+      {pics.length > 0 && (
+        <div className="nc-sent-pics" aria-label="Attached pictures">
+          {pics.map((f) => (
+            <Thumb key={f.path} src={url(f)} name={f.name} />
+          ))}
+        </div>
+      )}
+      {rest.length > 0 && (
+        <ul className="nc-sent-files" aria-label="Attached files">
+          {rest.map((f) => (
+            <li key={f.path} className="attach-chip" title={f.path}>
+              <span className="attach-thumb">
+                <Icon name={isImagePath(f.name) ? 'image' : 'file'} />
+              </span>
+              <span className="attach-name truncate">{f.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

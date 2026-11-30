@@ -3,8 +3,9 @@
 // for Bash, a group for a sub-agent's work), the agent's questions with the owner's answers, its
 // plans with the owner's decisions, errors and notices, and what is being streamed.
 
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useMarkdown } from '../board/lazy';
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { api, fsRawUrl } from '../api';
+import { useHighlighter, useMarkdown } from '../board/lazy';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { formatDateTime } from '../lib/format';
@@ -15,7 +16,9 @@ import { hunks, toolDiff, type Diff } from './diff';
 import { approvedIn, isLoginError, loginHelp } from './format';
 import type { Stream } from './reducer';
 import { splitBlocks, useSmoothText } from './smooth';
-import { answerLines, answerTime, inputText, planOf, planTitle, questionsOf, tail, todosOf, toolArg, toolIcon, toolLabel, toolLook, toolMeta, toolPath } from './tools';
+import { answerLines, answerTime, inputOf, inputText, planOf, planTitle, questionsOf, tail, todosOf, toolArg, toolIcon, toolLabel, toolLook, toolMeta, toolPath } from './tools';
+import { copyAndSay, CodeLines, FileMarkdown, NcPlace, Thumb, useMermaid, useRich, type ChatPlace, type Located } from './Rich';
+import { enhanceHtml, fileKind, isImagePath } from './rich';
 import type { Item, Tool } from './types';
 
 /**
@@ -54,15 +57,40 @@ function framedTables(html: string): string {
   return html.replace(/<table>/g, '<div class="nc-table"><table>').replace(/<\/table>/g, '</table></div>');
 }
 
+/** A picture the agent's Markdown shows: a file of its machine (relative to its folder), never the internet. */
+function imagesOf(place: ChatPlace | null) {
+  return (src: string): string | null => {
+    if (!place || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) return null;
+    let p = src;
+    try {
+      p = decodeURI(src);
+    } catch {
+      /* as written */
+    }
+    const at = place.locate(p.split(/[?#]/)[0]);
+    return fsRawUrl(at.machineId, at.path);
+  };
+}
+
+/** The agent's Markdown as the chat shows it: tables framed, code blocks with their head, paths and pictures to open (rich.ts). */
+function useRendered(src: string, caret: boolean): string | null {
+  const md = useMarkdown();
+  const hl = useHighlighter();
+  const place = useContext(NcPlace);
+  return useMemo(() => {
+    if (!md) return null;
+    const out = framedTables(enhanceHtml(md.renderMarkdown(src, imagesOf(place)), { highlight: hl ? (code, lang) => hl.highlightNamed(code, lang) : undefined }));
+    return caret ? withCaret(out) : out;
+  }, [md, hl, place, src, caret]);
+}
+
 /** The agent's Markdown (rendered once the renderer has loaded; the text alone until then). */
 export function Markdown({ text, caret = false, className = '' }: { text: string; caret?: boolean; className?: string }) {
-  const md = useMarkdown();
-  const html = useMemo(() => {
-    if (!md) return '';
-    const out = framedTables(md.renderMarkdown(text));
-    return caret ? withCaret(out) : out;
-  }, [md, text, caret]);
-  if (!md) {
+  const html = useRendered(text, caret);
+  const rich = useRich();
+  const ref = useRef<HTMLDivElement>(null);
+  useMermaid(ref, caret ? '' : (html ?? ''));
+  if (html === null) {
     return (
       <div className={`nc-md is-plain ${className}`}>
         {text}
@@ -71,19 +99,17 @@ export function Markdown({ text, caret = false, className = '' }: { text: string
     );
   }
   // eslint-disable-next-line react/no-danger -- sanitised by renderMarkdown
-  return <div className={`nc-md ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={ref} className={`nc-md ${className}`} onClick={rich?.onClick} onKeyDown={rich?.onKeyDown} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /** One block of a reply being written (smooth.ts splitBlocks): drawn again only when it changes. */
 const MdBlock = memo(function MdBlock({ src, caret }: { src: string; caret: boolean }) {
-  const md = useMarkdown();
-  const html = useMemo(() => {
-    if (!md) return '';
-    const out = framedTables(md.renderMarkdown(src));
-    return caret ? withCaret(out) : out;
-  }, [md, src, caret]);
+  const html = useRendered(src, caret) ?? '';
+  const ref = useRef<HTMLDivElement>(null);
+  // a diagram is drawn once its block is done
+  useMermaid(ref, caret ? '' : html);
   // eslint-disable-next-line react/no-danger -- sanitised by renderMarkdown
-  return <div className="nc-md-block" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={ref} className="nc-md-block" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**
@@ -92,10 +118,11 @@ const MdBlock = memo(function MdBlock({ src, caret }: { src: string; caret: bool
  */
 function GrowingMarkdown({ text, caret, className = '' }: { text: string; caret: boolean; className?: string }) {
   const md = useMarkdown();
+  const rich = useRich();
   const { done, tail } = useMemo(() => splitBlocks(text), [text]);
   if (!md) return <Markdown text={text} caret={caret} className={className} />;
   return (
-    <div className={`nc-md ${className}`}>
+    <div className={`nc-md ${className}`} onClick={rich?.onClick} onKeyDown={rich?.onKeyDown}>
       {done.map((src, i) => (
         <MdBlock key={i} src={src} caret={false} />
       ))}
@@ -256,6 +283,10 @@ function Output({ text, error = false, lines = TAIL }: { text: string; error?: b
   if (!text.trim()) return null;
   return (
     <div className={`nc-out ${error ? 'is-error' : ''}`}>
+      <button type="button" className="nc-out-copy" title="Copy all of the output" aria-label="Copy the output" onClick={(e) => void copyAndSay(text, e.currentTarget)}>
+        <Icon name="copy" />
+        <span>Copy output</span>
+      </button>
       {!all && t.cut > 0 && (
         <button type="button" className="link-btn nc-more" onClick={() => setAll(true)}>
           {t.cut} earlier {t.cut === 1 ? 'line' : 'lines'}
@@ -271,10 +302,18 @@ function BashBody({ tool }: { tool: Tool }) {
   const cmd = typeof o.command === 'string' ? o.command : '';
   return (
     <div className="nc-tbody">
-      <pre className="nc-cmdline">
-        <span className="nc-prompt">$ </span>
-        {cmd}
-      </pre>
+      <div className="nc-cmdrow">
+        <pre className="nc-cmdline">
+          <span className="nc-prompt">$ </span>
+          {cmd}
+        </pre>
+        {cmd && (
+          <button type="button" className="nc-out-copy" title="Copy the command" aria-label="Copy the command" onClick={(e) => void copyAndSay(cmd, e.currentTarget)}>
+            <Icon name="copy" />
+            <span>Copy</span>
+          </button>
+        )}
+      </div>
       <Output text={tool.output ?? ''} error={tool.status === 'error'} />
     </div>
   );
@@ -315,7 +354,7 @@ interface ToolProps {
   waitingFor: Set<string>;
 }
 
-function ToolHead({ tool, arg, open, onToggle, state }: { tool: Tool; arg: string; open?: boolean; onToggle?: () => void; state: ReactNode }) {
+function ToolHead({ tool, arg, open, onToggle, state, acts }: { tool: Tool; arg: string; open?: boolean; onToggle?: () => void; state: ReactNode; acts?: ReactNode }) {
   const body = (
     <>
       <Icon name={toolIcon(tool.name)} className="nc-ticon" />
@@ -326,11 +365,147 @@ function ToolHead({ tool, arg, open, onToggle, state }: { tool: Tool; arg: strin
       {state}
     </>
   );
-  if (!onToggle) return <div className="nc-thead">{body}</div>;
-  return (
+  const head = !onToggle ? (
+    <div className="nc-thead">{body}</div>
+  ) : (
     <button type="button" className="nc-thead" aria-expanded={open} onClick={onToggle}>
       {body}
     </button>
+  );
+  if (!acts) return head;
+  return (
+    <div className="nc-thead-row">
+      {head}
+      <span className="nc-tacts">{acts}</span>
+    </div>
+  );
+}
+
+/** A small button of a tool's head. */
+function TAct({ icon, label, onClick, disabled }: { icon: Parameters<typeof Icon>[0]['name']; label: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="nc-tact" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+const strOf = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** The line an edit put `text` on, read from the file as it is now (1-based; 0 when not found). */
+async function lineOfText(at: Located, text: string): Promise<number> {
+  const needle = text.split('\n').find((l) => l.trim()) ?? '';
+  if (!needle) return 0;
+  try {
+    const r = await api.fsRead(at.machineId, at.path, 2 << 20);
+    const i = r.content.indexOf(needle);
+    return i < 0 ? 0 : r.content.slice(0, i).split('\n').length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Preview and Open in Code view for a tool that works on one file. */
+function FileActs({ tool, path }: { tool: Tool; path: string }) {
+  const rich = useRich();
+  const place = useContext(NcPlace);
+  if (!rich || !place || !path) return null;
+  const o = inputOf(tool.input);
+  const open = async () => {
+    const at = place.locate(path);
+    const edited = strOf(o.new_string) || (Array.isArray(o.edits) ? strOf(inputOf(o.edits[0]).new_string) : '');
+    const line = typeof o.offset === 'number' ? o.offset : edited ? await lineOfText(at, edited) : 0;
+    rich.openInCode(at, line);
+  };
+  return (
+    <>
+      <TAct icon="eye" label={`Preview ${path}`} onClick={() => rich.openFile(path, typeof o.offset === 'number' ? o.offset : 0)} />
+      <TAct icon="code" label="Open in Code view" onClick={() => void open()} />
+    </>
+  );
+}
+
+/** The pictures a tool's result gave: kept by the hub (the tool's images), or the picture file it read. */
+function ToolPictures({ tool, path }: { tool: Tool; path: string }) {
+  const place = useContext(NcPlace);
+  if (!place) return null;
+  const kept = tool.images ?? [];
+  const read = tool.name === 'Read' && tool.status === 'done' && path && isImagePath(path) && !kept.length ? place.locate(path) : null;
+  if (!kept.length && !read) return null;
+  const base = `/api/sessions/${encodeURIComponent(place.sessionId)}/nextcode/images/`;
+  return (
+    <div className="nc-tbody nc-pics">
+      {kept.map((n) => (
+        <Thumb key={n} src={base + encodeURIComponent(n)} name={n} />
+      ))}
+      {read && <Thumb src={fsRawUrl(read.machineId, read.path)} name={path.slice(path.lastIndexOf('/') + 1)} />}
+    </div>
+  );
+}
+
+/** Lines of a written file shown before "Show all". */
+const FILE_LINES = 16;
+
+/** A file the agent wrote: its rendered preview or its source, with Copy and Open in Code view. */
+function WriteCard({ tool, compact, waiting }: { tool: Tool; compact: boolean; waiting: boolean }) {
+  const rich = useRich();
+  const place = useContext(NcPlace);
+  const o = inputOf(tool.input);
+  const path = strOf(o.file_path);
+  const content = strOf(o.content);
+  const kind = fileKind(path);
+  const previewable = kind === 'markdown' || kind === 'svg' || kind === 'html';
+  const [view, setView] = useState<'preview' | 'source'>(previewable ? 'preview' : 'source');
+  const [open, setOpen] = useState<boolean | null>(null);
+  const [all, setAll] = useState(false);
+  const shown = open ?? !compact;
+  const lines = content ? content.split('\n').length - (content.endsWith('\n') ? 1 : 0) : 0;
+  const at = place && path ? place.locate(path) : null;
+  const done = tool.status === 'done';
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const svgSrc = useMemo(() => (kind === 'svg' && content ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}` : ''), [kind, content]);
+  const acts = (
+    <>
+      {shown && previewable && (
+        <span className="segmented xs nc-tview" role="radiogroup" aria-label={`Show ${name}`}>
+          <button type="button" role="radio" className="segmented-item" aria-checked={view === 'preview'} onClick={() => setView('preview')}>
+            Preview
+          </button>
+          <button type="button" role="radio" className="segmented-item" aria-checked={view === 'source'} onClick={() => setView('source')}>
+            Source
+          </button>
+        </span>
+      )}
+      {content && <TAct icon="copy" label={`Copy ${name}`} onClick={(e) => void copyAndSay(content, e.currentTarget)} />}
+      {at && done && <TAct icon="code" label="Open in Code view" onClick={() => rich?.openInCode(at)} />}
+      {at && done && (
+        <a className="nc-tact" href={`${fsRawUrl(at.machineId, at.path)}&download=1`} download={name} title={`Download ${name}`} aria-label={`Download ${name}`}>
+          <Icon name="download" />
+        </a>
+      )}
+    </>
+  );
+  const state = <ToolState tool={tool} waiting={waiting} done={lines ? <span className="nc-add">+{lines}</span> : null} />;
+  const cut = !all && view === 'source' && lines > FILE_LINES;
+  return (
+    <div className={`nc-tool nc-file ${shown ? 'is-open' : ''} is-${tool.status}`}>
+      <ToolHead tool={tool} arg={toolArg(tool.name, tool.input, compact)} open={shown} onToggle={() => setOpen(!shown)} state={state} acts={acts} />
+      {shown && content && at && (
+        <div className={`nc-tbody nc-file-body is-${view === 'preview' ? kind : 'source'} ${all ? 'is-all' : ''}`}>
+          {view === 'preview' && kind === 'markdown' && <FileMarkdown text={content} at={at} />}
+          {view === 'preview' && kind === 'svg' && <Thumb src={svgSrc} name={name} className="is-svg" />}
+          {view === 'preview' && kind === 'html' && <iframe className="nc-file-frame" title={`${name}: the page, without its scripts`} srcDoc={content} sandbox="" referrerPolicy="no-referrer" />}
+          {view === 'source' && <CodeLines text={cut ? content.split('\n').slice(0, FILE_LINES).join('\n') : content} path={path} />}
+          {(cut || (view === 'preview' && kind === 'markdown' && !all && lines > 24)) && (
+            <button type="button" className="link-btn nc-more" onClick={() => setAll(true)}>
+              Show all {lines} lines
+            </button>
+          )}
+          {tool.clipped && <p className="nc-quiet">The file is long: this shows its start. Open it in the Code view for all of it.</p>}
+        </div>
+      )}
+      {shown && tool.status === 'error' && <DetailsBody tool={tool} />}
+    </div>
   );
 }
 
@@ -545,7 +720,9 @@ function ToolView(props: ToolProps) {
   // the wide view shows a diff, a command and a failed call's output at once; the rest on a click
   const [open, setOpen] = useState<boolean | null>(null);
   if (look === 'agent') return <SubAgent {...props} />;
+  if (tool.name === 'Write') return <WriteCard tool={tool} compact={compact} waiting={waiting} />;
   const arg = toolArg(tool.name, tool.input, compact);
+  const path = toolPath(tool.name, tool.input);
   const wide = !compact && (look === 'diff' || look === 'bash' || look === 'todo');
   const shown = open ?? (wide || (!compact && tool.status === 'error'));
   const done = diff ? <DiffStat diff={diff} /> : look === 'bash' ? 'done' : toolMeta(tool);
@@ -553,8 +730,9 @@ function ToolView(props: ToolProps) {
   const body = shown ? look === 'diff' && diff ? <DiffBody diff={diff} /> : look === 'bash' ? <BashBody tool={tool} /> : look === 'todo' ? <TodoBody tool={tool} /> : <DetailsBody tool={tool} /> : null;
   return (
     <div className={`nc-tool ${shown ? 'is-open' : ''} is-${tool.status}`}>
-      <ToolHead tool={tool} arg={arg} open={shown} onToggle={() => setOpen(!shown)} state={state} />
+      <ToolHead tool={tool} arg={arg} open={shown} onToggle={() => setOpen(!shown)} state={state} acts={path && tool.name !== 'LS' ? <FileActs tool={tool} path={path} /> : undefined} />
       {body}
+      <ToolPictures tool={tool} path={path} />
     </div>
   );
 }
@@ -573,7 +751,17 @@ function ItemViewImpl({ item, compact, waitingFor, nested = false }: ItemProps) 
     case 'user':
       return <UserMessage item={item} />;
     case 'text':
-      return <ReplyText item={item} className={nested ? 'is-small' : ''} />;
+      return (
+        <div className="nc-reply">
+          <ReplyText item={item} className={nested ? 'is-small' : ''} />
+          {!!item.text?.trim() && (
+            <button type="button" className="nc-reply-copy" title="Copy this reply as Markdown" aria-label="Copy this reply" onClick={(e) => void copyAndSay(item.text ?? '', e.currentTarget)}>
+              <Icon name="copy" />
+              <span>Copy</span>
+            </button>
+          )}
+        </div>
+      );
     case 'thinking':
       return <Thinking text={item.text ?? ''} />;
     case 'tool':

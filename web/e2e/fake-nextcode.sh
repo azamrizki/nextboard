@@ -5,6 +5,8 @@
 #   "run tests"  asks to run `npm test`, then reports the result
 #   "ask"        asks a multiple-choice question, then says the answer
 #   "plan"       gives a plan to approve; sent back, it gives a second one (v2)
+#   "rich"       writes a Markdown file and reads a picture in its folder, gets a screenshot from
+#                a tool, and answers with a shell block, a path, a dev server, a diagram and a picture
 #   anything     streams "Done: <text>" in two parts
 # Its arguments go to .fake-nextcode-argv.log in its folder, one start per line.
 printf '%s\n' "$*" >> .fake-nextcode-argv.log
@@ -56,6 +58,19 @@ while IFS= read -r line; do
       choice=$(printf '%s' "$ans" | sed -n 's/.*"Which colour?":"\([^"]*\)".*/\1/p')
       printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%s","content":"answered"}]},"parent_tool_use_id":null}\n' "$n"
       printf '{"type":"assistant","message":{"id":"%sb","content":[{"type":"text","text":"You chose %s."}]},"parent_tool_use_id":null}\n' "$msg" "$choice";;
+    "rich")
+      port=$(cat .fake-port 2>/dev/null || echo 5173)
+      mkdir -p docs
+      printf '# Deploy\n\nBuild it first.\n\n- one\n- two\n' > docs/DEPLOY.md
+      printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' | base64 -d > shot.png
+      png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}w\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_w$n\",\"name\":\"Write\",\"input\":{\"file_path\":\"$PWD/docs/DEPLOY.md\",\"content\":\"# Deploy\\n\\nBuild it first.\\n\\n- one\\n- two\\n\"}}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_w$n\",\"content\":\"File created successfully at: $PWD/docs/DEPLOY.md\"}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}r\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_r$n\",\"name\":\"Read\",\"input\":{\"file_path\":\"$PWD/shot.png\"}}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_r$n\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$png\"}}]}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}s\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_s$n\",\"name\":\"mcp__playwright__browser_take_screenshot\",\"input\":{\"url\":\"http://localhost:$port/\"}}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_s$n\",\"content\":[{\"type\":\"text\",\"text\":\"Took a screenshot\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$png\"}}]}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}t\",\"content\":[{\"type\":\"text\",\"text\":\"Run this:\\n\\n\`\`\`bash\\ncd web\\nbun run build\\n\`\`\`\\n\\nSee \`docs/DEPLOY.md:3\` and http://localhost:$port/ for the app.\\n\\n\`\`\`mermaid\\ngraph LR\\n  A[Request] --> B[429]\\n\`\`\`\\n\\n![shot](shot.png)\"}]},\"parent_tool_use_id\":null}";;
     "plan")
       plan "toolu_p$n" "$p1"
       IFS= read -r ans

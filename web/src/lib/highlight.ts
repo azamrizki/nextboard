@@ -68,3 +68,23 @@ export function highlight(code: string, path: string): { html: string; language:
     return null;
   }
 }
+
+/** A fenced block's language name ("ts", "shell", "python") as a registered language, or null. */
+export function languageNamed(name: string): string | null {
+  const n = name.trim().toLowerCase();
+  if (!n) return null;
+  if (BY_EXT[n]) return BY_EXT[n];
+  if (n === 'shell' || n === 'console' || n === 'shellsession' || n === 'sh-session') return 'bash';
+  return hljs.getLanguage(n) ? n : null;
+}
+
+/** Highlighted HTML (escaped) of a fenced block by its language name, or null. */
+export function highlightNamed(code: string, name: string): string | null {
+  const language = languageNamed(name);
+  if (!language || code.length > 400_000) return null;
+  try {
+    return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  } catch {
+    return null;
+  }
+}

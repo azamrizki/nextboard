@@ -147,6 +147,8 @@ const lineCount = (s: string) => (s ? s.replace(/\n+$/, '').split('\n').length :
 export function toolMeta(t: Tool): string {
   if (t.status !== 'done') return '';
   const out = t.output ?? '';
+  // a result that is pictures: they show under the call
+  if (t.images?.length) return t.images.length === 1 ? 'picture' : `${t.images.length} pictures`;
   switch (t.name) {
     case 'Read': {
       const n = lineCount(out);

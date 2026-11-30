@@ -22,6 +22,7 @@ import { ASK_TOOL, AskedShown, ChatAccount, ChildItems, ChildStreams, ItemView, 
 import { groupItems, groupStreams, type Stream } from './reducer';
 import { ModelMenu } from './ModelMenu';
 import { RequestCard } from './RequestCard';
+import { RichScope } from './RichScope';
 import type { Item, PermissionMode, Status } from './types';
 import { useNextCode, type NextCodeChatController } from './useNextCode';
 import '../styles/nextcode.css';
@@ -283,6 +284,7 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
   const empty = state.loaded && !state.items.length && !state.streams.length && !state.requests.length;
 
   return (
+    <RichScope sessionId={sessionId}>
     <ChatAccount.Provider value={account}>
       <div ref={dropRef} className={`nc-chat is-${variant} ${className}`} data-session={sessionId}>
         {variant === 'tab' && <Toolbar engine={engine} status={status} mode={mode} onMode={(m) => void chat.setMode(m)} session={session} agent={agent} disabled={ended} onModel={chat.setModel} />}
@@ -377,5 +379,6 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
         </Suspense>
       )}
     </ChatAccount.Provider>
+    </RichScope>
   );
 }

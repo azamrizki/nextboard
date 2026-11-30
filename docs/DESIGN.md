@@ -518,6 +518,31 @@ of a terminal (`web/src/nextcode/`, `styles/nextcode.css`; mockup outside the re
   or use `+`.
   - Chips with a thumbnail or file icon, name and size, removable; Send waits for the uploads.
   - The message ends with "Attached: <paths>", which a sent bubble shows as chips again.
+- **Using what the agent made** (mockup `mockups/nextcode-previews/`, 2026-11-30; `nextcode/rich.ts`,
+  `Rich.tsx`, `RichScope.tsx`). Every control is a real button; on a phone and in a card they are
+  icons and always shown, elsewhere a reply's Copy shows on the pointer.
+  - **Fenced blocks:** a head with the language, **Copy** (the block as written, "Copied" for 2 s)
+    and, for `bash`/`sh`/`zsh`/`shell`/`console`/`fish`, **Run in terminal**: a new shell where the
+    console works (a card beside the chat on a board, a terminal of the panel in the Code view)
+    with the text typed in as one bracketed paste, so nothing runs before the owner presses Enter.
+    Highlighted with the Code view's colours. ` ```mermaid ` is drawn (lazy `mermaid`, strict
+    security, the page's theme) with Diagram / Source.
+  - **A reply:** **Copy** gives its Markdown as written.
+  - **Paths:** a file path in inline code or a link (`src/a.ts`, `web/vite.config.ts:12`; known
+    extensions and names only, never a URL, a route with `{…}` or a folder) is dotted-underlined
+    and opens the **file preview**: read from the console's machine (a root console's folder maps
+    to its parts), rendered Markdown with Preview / Source, a picture, an HTML page in a sandboxed
+    frame (no scripts), else highlighted text with line numbers and the line marked; Copy,
+    Download, **Open in Code view** at that line.
+  - **A dev server** (`http://localhost:…`, `127.0.0.1`, `*.localhost`) gets **Preview**: a web
+    tile beside the chat, or a Browser tab in the Code view.
+  - **Tools:** Write is a file card with Preview / Source (Markdown, SVG, HTML), Copy, Open in Code
+    view and Download; Edit, Read and the other file tools have Preview and Open in Code view (an
+    edit opens at the line it wrote); Bash has Copy for its command and its output. A result's
+    pictures (`tool.images`, kept by the hub) and an image file a Read took show as thumbnails.
+  - **Pictures:** `![](path)` in a reply is read from the console's machine (never the internet);
+    pictures the owner attached show as thumbnails (`GET /api/sessions/{id}/attach/{name}`). Any
+    picture opens large (Fit / Actual size, Download).
 - **@file:** `@` lists the console's files (its part, every part at a root, or its folder),
   fuzzy matched like Go to file; Enter or Tab inserts `@path`.
 - **One NextCode:** wherever NextCode is chosen (Spawn, All agents, new console, Compose, the

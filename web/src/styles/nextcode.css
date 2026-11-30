@@ -1360,3 +1360,516 @@ textarea.control.nc-note {
 .nc-md > .nc-md-block:last-child > :last-child {
   margin-bottom: 0;
 }
+
+/* ---- what the agent made, to use from the chat (nextcode/rich.ts, Rich.tsx; DESIGN.md §3.20) ---- */
+
+/* a fenced block: its language, Copy and (a shell) Run in terminal over the code */
+.nc-code {
+  margin: 0 0 var(--s-2);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-md);
+  background: var(--term-bg);
+  overflow: hidden;
+}
+.nc-md > .nc-code:last-child,
+.nc-md-block:last-child > .nc-code:last-child {
+  margin-bottom: 0;
+}
+.nc-code-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 30px;
+  padding: 0 var(--s-1) 0 var(--s-3);
+  border-bottom: var(--hairline) solid var(--tile-border);
+  background: var(--surface-hover);
+}
+.nc-code-lang {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.nc-code-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nc-code-btn,
+.nc-out-copy,
+.nc-reply-copy,
+.nc-url-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 24px;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nc-code-btn svg,
+.nc-out-copy svg,
+.nc-reply-copy svg,
+.nc-url-preview svg,
+.nc-tact svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.nc-code-btn:hover,
+.nc-out-copy:hover,
+.nc-reply-copy:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+.nc-code-btn.is-copied,
+.nc-out-copy.is-copied,
+.nc-reply-copy.is-copied {
+  color: var(--tint-success-text);
+}
+.nc-code-btn:focus-visible,
+.nc-out-copy:focus-visible,
+.nc-reply-copy:focus-visible,
+.nc-tact:focus-visible,
+.nc-url-preview:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--c-primary-300));
+  outline-offset: 1px;
+}
+/* narrow chats: the buttons say it by icon */
+.nc-chat.is-card .nc-code-btn span,
+.nc-chat.is-phone .nc-code-btn span {
+  display: none;
+}
+.nc-md .nc-code pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.nc-code-tabs {
+  display: inline-flex;
+  padding: 2px;
+  margin-right: var(--s-1);
+  border-radius: var(--r-sm);
+  background: var(--surface-hover);
+}
+.nc-code-tab {
+  height: 20px;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.nc-code-tab.is-on {
+  background: var(--tile-bg);
+  color: var(--text);
+  box-shadow: 0 0 0 var(--hairline) var(--glass-border-strong);
+}
+.nc-mermaid {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-3);
+  overflow-x: auto;
+  background: var(--tile-bg);
+}
+.nc-mermaid:empty::before {
+  content: 'Drawing the diagram…';
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nc-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.nc-mermaid.is-error {
+  justify-content: flex-start;
+  color: var(--c-danger-300);
+  font-size: var(--fs-xs);
+}
+.nc-code.is-source .nc-mermaid {
+  display: none;
+}
+
+/* the colours of highlighted code, wherever the chat or its preview is (tiles.css may not be loaded) */
+:where(.nc-code, .nc-lines) .hljs-comment,
+:where(.nc-code, .nc-lines) .hljs-quote {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+:where(.nc-code, .nc-lines) :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag) {
+  color: var(--syn-keyword);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-string) {
+  color: var(--syn-string);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_) {
+  color: var(--syn-number);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-title, .hljs-section, .hljs-title.function_) {
+  color: var(--syn-title);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id) {
+  color: var(--syn-attr);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-built_in, .hljs-variable.language_) {
+  color: var(--syn-builtin);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-meta, .hljs-deletion, .hljs-tag) {
+  color: var(--syn-meta);
+}
+:where(.nc-code, .nc-lines) :is(.hljs-type, .hljs-title.class_) {
+  color: var(--syn-type);
+}
+
+/* a path in a reply opens its preview */
+.nc-md code.nc-path,
+.nc-md a.nc-path-link {
+  cursor: pointer;
+  text-decoration: underline dotted var(--text-3);
+  text-underline-offset: 3px;
+}
+.nc-md code.nc-path:hover,
+.nc-md a.nc-path-link:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+.nc-url-preview {
+  height: 20px;
+  padding: 0 var(--s-2);
+  margin: 0 2px;
+  vertical-align: 1px;
+  background: var(--c-primary);
+  color: var(--text-on-primary);
+}
+.nc-url-preview:hover {
+  filter: brightness(1.08);
+}
+
+/* pictures */
+.nc-md img.nc-img {
+  display: block;
+  min-width: 48px;
+  min-height: 48px;
+  object-fit: contain;
+  max-width: min(100%, 340px);
+  max-height: 260px;
+  margin: var(--s-1) 0;
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-md);
+  cursor: zoom-in;
+}
+.nc-chat.is-card .nc-md img.nc-img {
+  max-width: min(100%, 220px);
+}
+.nc-img-missing {
+  display: inline-block;
+  padding: 2px var(--s-2);
+  border: var(--hairline) dashed var(--tile-border);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nc-thumb {
+  display: inline-flex;
+  padding: 0;
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 14px 14px;
+  cursor: zoom-in;
+  max-width: min(100%, 340px);
+}
+.nc-thumb img {
+  display: block;
+  min-width: 48px;
+  min-height: 48px;
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  image-rendering: auto;
+}
+.nc-chat.is-card .nc-thumb {
+  max-width: min(100%, 220px);
+}
+.nc-thumb.is-svg img {
+  min-width: 96px;
+  min-height: 96px;
+}
+.nc-thumb.is-broken {
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  cursor: default;
+}
+.nc-thumb.is-broken svg {
+  width: 14px;
+  height: 14px;
+}
+.nc-pics,
+.nc-sent-pics {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.nc-sent-pics {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--s-1);
+}
+.nc-sent-pics .nc-thumb img {
+  max-height: 120px;
+}
+
+/* Copy on a reply: on the pointer, always on a phone */
+.nc-reply {
+  position: relative;
+  min-width: 0;
+}
+.nc-reply-copy {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  border: var(--hairline) solid var(--tile-border);
+  background: var(--island-raised);
+  box-shadow: var(--raise-shadow);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.nc-reply:hover .nc-reply-copy,
+.nc-reply-copy:focus-visible,
+.nc-reply-copy.is-copied {
+  opacity: 1;
+}
+.nc-chat.is-phone .nc-reply-copy,
+.nc-chat.is-card .nc-reply-copy {
+  position: static;
+  align-self: flex-start;
+  margin-top: var(--s-1);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+}
+.nc-chat.is-card .nc-reply-copy span {
+  display: none;
+}
+@media (hover: none) {
+  .nc-reply-copy {
+    position: static;
+    margin-top: var(--s-1);
+    border: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+  }
+}
+
+/* a tool's own buttons, beside its head */
+.nc-thead-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.nc-thead-row > .nc-thead {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nc-tacts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: var(--s-1);
+}
+.nc-tact {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.nc-tact:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+.nc-tact.is-copied {
+  color: var(--tint-success-text);
+}
+.nc-tview {
+  margin-right: var(--s-1);
+}
+.segmented.xs .segmented-item {
+  height: 22px;
+  padding: 0 var(--s-2);
+  font-size: var(--fs-xs);
+}
+.nc-chat.is-phone .nc-tview,
+.nc-chat.is-card .nc-tview {
+  display: none;
+}
+.nc-cmdrow,
+.nc-out {
+  position: relative;
+}
+.nc-cmdrow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+}
+.nc-cmdrow .nc-cmdline {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nc-out > .nc-out-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  background: var(--island-raised);
+}
+.nc-chat.is-card .nc-out-copy span,
+.nc-chat.is-phone .nc-out-copy span {
+  display: none;
+}
+
+/* a written file: its preview or its source */
+.nc-file-body {
+  padding: 0;
+  max-height: 360px;
+  overflow: auto;
+}
+.nc-file-body.is-all {
+  max-height: none;
+}
+.nc-file-body.is-markdown {
+  padding: var(--s-2) var(--s-3);
+  background: var(--tile-bg);
+  font-size: var(--fs-sm);
+}
+.nc-file-body.is-svg {
+  padding: var(--s-3);
+}
+.nc-file-body > .nc-more {
+  margin: var(--s-1) var(--s-3) var(--s-2);
+  align-self: flex-start;
+}
+.nc-file-body > .nc-quiet {
+  margin: 0 var(--s-3) var(--s-2);
+}
+.nc-file-frame,
+.nc-preview-frame {
+  display: block;
+  width: 100%;
+  height: 320px;
+  border: 0;
+  background: #fff;
+}
+.nc-file-md {
+  overflow-wrap: anywhere;
+}
+
+/* lines with their numbers: a written file's source, a file's preview */
+.nc-lines {
+  padding: var(--s-2) 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--text);
+  overflow-x: auto;
+}
+.nc-line {
+  display: flex;
+  min-width: max-content;
+}
+.nc-line.is-hl {
+  background: var(--tint-warning-bg, color-mix(in srgb, var(--c-warning-500, #f59e0b) 14%, transparent));
+}
+.nc-ln {
+  flex: none;
+  width: 4ch;
+  padding: 0 var(--s-3) 0 var(--s-2);
+  box-sizing: content-box;
+  text-align: right;
+  color: var(--text-3);
+  user-select: none;
+}
+.nc-lt {
+  white-space: pre;
+  padding-right: var(--s-3);
+}
+
+/* a file's preview and a picture made large */
+.modal.nc-preview .modal-body,
+.modal.nc-lightbox .modal-body {
+  padding: 0;
+}
+.nc-preview-body {
+  min-height: 120px;
+  max-height: 70vh;
+  overflow: auto;
+}
+.nc-preview-body.is-markdown .nc-file-md {
+  padding: var(--s-4) var(--s-5);
+}
+.nc-preview-body > .nc-quiet {
+  padding: var(--s-4) var(--s-5);
+}
+.nc-preview-body.is-html .nc-preview-frame {
+  height: 70vh;
+}
+.nc-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.nc-preview-path {
+  display: block;
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nc-lightbox-body {
+  display: grid;
+  place-items: center;
+  max-height: 75vh;
+  overflow: auto;
+  background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.nc-lightbox-body img {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+}
+.nc-lightbox.is-full .nc-lightbox-body img {
+  max-width: none;
+  max-height: none;
+}
+
+.modal.nc-preview .foot-actions a.btn,
+.modal.nc-lightbox .foot-actions a.btn {
+  text-decoration: none;
+}

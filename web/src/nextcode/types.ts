@@ -11,6 +11,8 @@ export interface Tool {
   input?: unknown;
   /** Its result as text (≤ 32 KB, head and tail). */
   output?: string;
+  /** The pictures its result gave, kept by the hub: GET /api/sessions/{id}/nextcode/images/{name}. */
+  images?: string[];
   status: ToolStatus;
   clipped?: boolean;
 }

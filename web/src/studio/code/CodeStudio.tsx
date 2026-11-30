@@ -87,6 +87,8 @@ import { orchStore } from '../../orch/store';
 import type { UiAction } from '../../orch/types';
 import { boardPath, navigate } from '../../lib/router';
 import { runPageUiAction } from './pageActions';
+import { asPaste } from '../../nextcode/rich';
+import { NcViewHost, type ViewHost } from '../../nextcode/Rich';
 import '../../styles/studio.css';
 import '../../styles/workbench.css';
 
@@ -676,6 +678,14 @@ function Workbench({
 
   const choices = usePaneChoices(ws, ctl.workspaceId);
   const paneEnv = useMemo(() => ({ project, ctl, nodeId }), [project, ctl, nodeId]);
+  // a NextCode chat's Run in terminal and Preview: a terminal of this view where its console works, a Browser tab or card
+  const ncHost = useMemo<ViewHost>(
+    () => ({
+      runInTerminal: (text, s) => void newTerminal(ws, ctl.workspaceId, undefined, asPaste(text), s.root ? { root: true } : s.partId ? { partId: s.partId } : undefined),
+      previewUrl: (url, s) => ws.actions?.openWeb?.(url, s.remoteMachineId || s.machineId),
+    }),
+    [ws, ctl.workspaceId],
+  );
 
   // a console's needs-you, the live chip and N all come here for an agent inside the editor
   useEffect(() => {
@@ -1132,6 +1142,7 @@ function Workbench({
   const reviewCount = ws.parts.reduce((n, pt) => n + pt.reviewCount, 0);
 
   return (
+    <NcViewHost.Provider value={ncHost}>
     <PaneEnv.Provider value={paneEnv}>
     <div
       className={`wb nokey ${mode === 'wide' ? '' : `is-${mode}`} ${page ? 'is-page' : ''} ${phone ? `is-phone is-phone-${phoneTab}` : ''} ${shown.layout === 'phone' || mode === 'narrow' ? 'is-one-group' : ''}`}
@@ -1374,6 +1385,7 @@ function Workbench({
       {typing && typing !== 'editor' && createPortal(<KeyBar key={typing} sessionId={typing} name="the terminal" />, document.body)}
     </div>
     </PaneEnv.Provider>
+    </NcViewHost.Provider>
   );
 }
 
