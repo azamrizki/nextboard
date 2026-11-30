@@ -449,17 +449,50 @@
   border-left: 3px solid var(--glass-border-strong);
   color: var(--text-2);
 }
-.nc-md table {
-  display: block;
+/* every table the same: the chat's width, a header row, left-aligned, sideways scroll when wider
+   (Items.tsx framedTables) */
+.nc-table {
   max-width: 100%;
+  margin: 0 0 var(--s-2);
   overflow-x: auto;
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-md);
+}
+.nc-md > .nc-table:last-child,
+.nc-md-block:last-child > .nc-table:last-child {
+  margin-bottom: 0;
+}
+.nc-table table {
+  width: 100%;
+  margin: 0;
   border-collapse: collapse;
   font-size: var(--fs-sm);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 .nc-md th,
 .nc-md td {
-  padding: var(--s-1) var(--s-2);
-  border: var(--hairline) solid var(--tile-border);
+  padding: var(--s-1) var(--s-3);
+  border-top: var(--hairline) solid var(--tile-border);
+  border-left: var(--hairline) solid var(--tile-border);
+  text-align: left;
+  vertical-align: top;
+  /* a cell breaks between words, never inside one: "10" stays "10" */
+  overflow-wrap: break-word;
+}
+.nc-md th:first-child,
+.nc-md td:first-child {
+  border-left: 0;
+}
+.nc-md thead tr:first-child th {
+  border-top: 0;
+}
+.nc-md th {
+  background: var(--surface-hover);
+  font-weight: var(--fw-semibold);
+}
+.nc-md td code {
+  white-space: nowrap;
 }
 .nc-md hr {
   margin: var(--s-3) 0;

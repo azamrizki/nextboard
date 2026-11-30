@@ -49,12 +49,17 @@ function withCaret(html: string): string {
   return m ? html.slice(0, m.index) + caret + m[1] : html + caret;
 }
 
+/** Each table in a frame of its own, the chat's width, that scrolls sideways when the table is wider. */
+function framedTables(html: string): string {
+  return html.replace(/<table>/g, '<div class="nc-table"><table>').replace(/<\/table>/g, '</table></div>');
+}
+
 /** The agent's Markdown (rendered once the renderer has loaded; the text alone until then). */
 export function Markdown({ text, caret = false, className = '' }: { text: string; caret?: boolean; className?: string }) {
   const md = useMarkdown();
   const html = useMemo(() => {
     if (!md) return '';
-    const out = md.renderMarkdown(text);
+    const out = framedTables(md.renderMarkdown(text));
     return caret ? withCaret(out) : out;
   }, [md, text, caret]);
   if (!md) {
@@ -74,7 +79,7 @@ const MdBlock = memo(function MdBlock({ src, caret }: { src: string; caret: bool
   const md = useMarkdown();
   const html = useMemo(() => {
     if (!md) return '';
-    const out = md.renderMarkdown(src);
+    const out = framedTables(md.renderMarkdown(src));
     return caret ? withCaret(out) : out;
   }, [md, src, caret]);
   // eslint-disable-next-line react/no-danger -- sanitised by renderMarkdown
