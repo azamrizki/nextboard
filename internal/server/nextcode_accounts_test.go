@@ -276,7 +276,7 @@ func TestNextCodeKit(t *testing.T) {
 	h.waitChat(id, "the reply", func(it map[string]any) bool { return it["text"] == "Done: hello" })
 	b, _ := os.ReadFile(h.srv.st.Path("agents", "prompts", id+".md"))
 	prompt := string(b)
-	for _, want := range []string{"You are NextCode, a coding agent", "- release-check: Before a release (", "- answers in Indonesian", "- tests: make test"} {
+	for _, want := range []string{"You are NextCode, a coding agent", "- release-check: Before a release (", "- answers in Indonesian", "- tests: make test", "~/.nextboard/" + pid + "/tmp/, never in /tmp"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("the console's prompt lacks %q:\n%s", want, prompt)
 		}

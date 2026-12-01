@@ -902,6 +902,28 @@ Every agent launch on This PC whose CLI accepts context (`claude`, `codex`, `ope
 
 **At the project root** (§21.2), shells and agents alike: the hub syncs the root folder before every launch, and a sync that fails fails the launch, since the console would see no parts. An agent there gets the real folders of its linked parts (Claude Code's `permissions.additionalDirectories`, Codex's `--add-dir`, OpenCode's `external_directory`), its root trusted where the hub may say so, the blocked list of every part, and a launch prompt that points to the root's `CLAUDE.md`/`AGENTS.md` instead of the list of parts other consoles get.
 
+### 22.1 Where agents keep files on servers (owner's convention, 2026-12-01)
+
+Every agent of a project that takes context gets the same rule in its system prompt, terminal agents (`<data>/agents/prompts/<sid>.md`, before the commit rule) and NextCode (its own prompt, every engine) alike: `agent.StorageRule(projectID, <data>)`, with the project's id filled in. A console in no project gets none.
+
+```
+~/.nextboard/                    700  in the home of the server user the agent works as
+├── <file>                            a file for more than one project (rare)
+└── <project id>/                700  p_xxxxxxxxxx, never the name: two projects never share one
+    ├── backups/                      copies taken before a change (.env, config, permissions, small dumps)
+    ├── secrets/                      credentials the agent creates (files 600, never printed)
+    ├── scripts/                      helper scripts and installers meant to run again
+    ├── nginx/                        staging copies of nginx config before /etc/nginx
+    ├── data/                         query results, exports, reports, pictures
+    └── tmp/                          scratch files; may be emptied at any time
+```
+
+- A folder is made when first needed (`install -d -m 700`); never inside a repository, a web root, `/tmp` or a folder of the agent's own making.
+- **Scratch files** go in `tmp/`, never `/tmp` (shared by every user of the server): a unique name from `mktemp -p`, made under `umask 077` in a subshell only (never for the whole shell: a framework's cache written after it would become unreadable to the web server, as happened on 2026-11-28), deleted at the end of the same command, also on failure (`trap 'rm -f "$f"' EXIT`). What is worth keeping moves to another kind; nothing may rely on an old file in `tmp/`.
+- `~/.nextboard` is never opened up for another user (`sudo -u <user>`): the content goes on stdin, as an argument, or through a separate file made for that user and removed right after.
+- On This PC, `<data>` (`~/.nextboard` by default) is NextBoard's own data folder: the rule names it, and agents must not write there.
+- An instruction, not a lock: the hub does not create or check these folders. Tested: `TestStorageRule` (`internal/agent`), `TestLaunchStorageRule` and NextCode's prompt in `TestNextCodeKit` (`internal/server`).
+
 ## 23. MCP servers in NextBoard
 
 MCP servers are set up once on the hub (Settings › MCP servers) and given to every agent at launch, whatever its CLI, so switching agents does not change the tools available. **Nothing is written to the CLI config**, and the user's own servers in the CLI config stay, except for a console on a server, which uses `--strict-mcp-config`.

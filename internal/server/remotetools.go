@@ -204,6 +204,13 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 			prompt.WriteString(rule + "\n")
 		}
 	}
+	// where it keeps files on servers: ~/.nextboard/<project id>/<kind>/, never /tmp
+	if rule := agent.StorageRule(sp.ProjectID, s.st.Dir); rule != "" {
+		if prompt.Len() > 0 {
+			prompt.WriteString("\n")
+		}
+		prompt.WriteString(rule)
+	}
 	if !s.settings.View().Agents.CoAuthor {
 		if prompt.Len() > 0 {
 			prompt.WriteString("\n")
@@ -226,7 +233,7 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 // is independent of NextBoard's other agents (owner, 2026-11-20): its own login folder and its
 // own memory, and none of the hub's memory, launch prompt or MCP tools. It keeps what makes it
 // work safely in the project: its folders, the commands that need approval, the project's
-// sandbox, and the owner's rule on commit attribution.
+// sandbox, where it keeps files on servers, and the owner's rule on commit attribution.
 func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchContext, error) {
 	if s.orch != nil {
 		s.orch.MemoryForgotten(sp.ID) // the project's memory does not go in: NextCode has its own
@@ -294,6 +301,8 @@ func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchC
 			prompt.WriteString(rule + "\n")
 		}
 	}
+	// where it keeps files on servers, as every agent of the project does
+	prompt.WriteString(agent.StorageRule(sp.ProjectID, s.st.Dir))
 	if !s.settings.View().Agents.CoAuthor {
 		prompt.WriteString(agent.NoCoAuthorRule + "\n")
 	}
