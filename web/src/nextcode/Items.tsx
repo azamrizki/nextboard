@@ -717,13 +717,13 @@ function ToolView(props: ToolProps) {
   const tool = item.tool!;
   const look = toolLook(tool.name);
   const diff = useMemo(() => (look === 'diff' ? toolDiff(tool.name, tool.input) : null), [look, tool.name, tool.input]);
-  // the wide view shows a diff, a command and a failed call's output at once; the rest on a click
+  // the wide view shows a diff and a failed call's output at once; a command, like the rest, on a click
   const [open, setOpen] = useState<boolean | null>(null);
   if (look === 'agent') return <SubAgent {...props} />;
   if (tool.name === 'Write') return <WriteCard tool={tool} compact={compact} waiting={waiting} />;
   const arg = toolArg(tool.name, tool.input, compact);
   const path = toolPath(tool.name, tool.input);
-  const wide = !compact && (look === 'diff' || look === 'bash' || look === 'todo');
+  const wide = !compact && (look === 'diff' || look === 'todo');
   const shown = open ?? (wide || (!compact && tool.status === 'error'));
   const done = diff ? <DiffStat diff={diff} /> : look === 'bash' ? 'done' : toolMeta(tool);
   const state = <ToolState tool={tool} waiting={waiting} done={done} />;

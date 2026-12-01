@@ -460,8 +460,8 @@ of a terminal (`web/src/nextcode/`, `styles/nextcode.css`; mockup outside the re
 - **Messages:**
   - the owner's are right-aligned bubbles (`--sel-strong`); the agent's text is Markdown at 13.5 px;
   - thinking folds into "Thought";
-  - small tools (Read, Grep, Glob, …) are 30 px rows; Edit/Write are cards with the diff; Bash shows
-    its command and the end of its output;
+  - small tools (Read, Grep, Glob, …) are 30 px rows; Edit/Write are cards with the diff; Bash is a
+    row too (its command and the end of its output open on a click, or at once when it failed);
   - a sub-agent's calls group under its Task call;
   - while text streams, a still caret ends it (only the busy dot animates, §2.5).
   - streamed text shows smoothly (`nextcode/smooth.ts`): it comes in bursts, and each burst is spread over the next ~260 ms of frames (~140 ms once the reply is complete, never under 90 characters a second), so it reads as a steady flow without falling behind. The finished reply's item takes over where its stream was. Only the last block of Markdown is rendered again per frame; the blocks before it are done. A hidden tab shows the text as it is.
