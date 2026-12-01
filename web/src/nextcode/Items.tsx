@@ -3,7 +3,7 @@
 // for Bash, a group for a sub-agent's work), the agent's questions with the owner's answers, its
 // plans with the owner's decisions, errors and notices, and what is being streamed.
 
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { api, fsRawUrl } from '../api';
 import { useHighlighter, useMarkdown } from '../board/lazy';
 import { Button } from '../components/Button';
@@ -17,7 +17,7 @@ import { approvedIn, isLoginError, loginHelp } from './format';
 import type { Stream } from './reducer';
 import { splitBlocks, useSmoothText } from './smooth';
 import { answerLines, answerTime, inputOf, inputText, planOf, planTitle, questionsOf, tail, todosOf, toolArg, toolIcon, toolLabel, toolLook, toolMeta, toolPath } from './tools';
-import { copyAndSay, CodeLines, FileMarkdown, NcPlace, Thumb, useMermaid, useRich, type ChatPlace, type Located } from './Rich';
+import { copyAndSay, CodeLines, FileMarkdown, fitsWhole, NcPlace, Thumb, Thumbs, useMermaid, useRich, type ChatPlace, type Located, type Pic } from './Rich';
 import { enhanceHtml, fileKind, isImagePath } from './rich';
 import type { Item, Tool } from './types';
 
@@ -84,12 +84,27 @@ function useRendered(src: string, caret: boolean): string | null {
   }, [md, hl, place, src, caret]);
 }
 
+/** A picture in a reply smaller than its square, or a drawing, shows whole instead of cut (as Thumb does). */
+function useFitPictures(ref: RefObject<HTMLElement | null>, html: string | null) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const mark = (img: HTMLImageElement) => img.classList.toggle('is-fit', fitsWhole(img));
+    const imgs = Array.from(root.querySelectorAll<HTMLImageElement>('img.nc-img'));
+    for (const img of imgs) {
+      if (img.complete && img.naturalWidth) mark(img);
+      else img.addEventListener('load', () => mark(img), { once: true });
+    }
+  }, [ref, html]);
+}
+
 /** The agent's Markdown (rendered once the renderer has loaded; the text alone until then). */
 export function Markdown({ text, caret = false, className = '' }: { text: string; caret?: boolean; className?: string }) {
   const html = useRendered(text, caret);
   const rich = useRich();
   const ref = useRef<HTMLDivElement>(null);
   useMermaid(ref, caret ? '' : (html ?? ''));
+  useFitPictures(ref, html);
   if (html === null) {
     return (
       <div className={`nc-md is-plain ${className}`}>
@@ -108,6 +123,7 @@ const MdBlock = memo(function MdBlock({ src, caret }: { src: string; caret: bool
   const ref = useRef<HTMLDivElement>(null);
   // a diagram is drawn once its block is done
   useMermaid(ref, caret ? '' : html);
+  useFitPictures(ref, html);
   // eslint-disable-next-line react/no-danger -- sanitised by renderMarkdown
   return <div ref={ref} className="nc-md-block" dangerouslySetInnerHTML={{ __html: html }} />;
 });
@@ -433,12 +449,11 @@ function ToolPictures({ tool, path }: { tool: Tool; path: string }) {
   const read = tool.name === 'Read' && tool.status === 'done' && path && isImagePath(path) && !kept.length ? place.locate(path) : null;
   if (!kept.length && !read) return null;
   const base = `/api/sessions/${encodeURIComponent(place.sessionId)}/nextcode/images/`;
+  const pics: Pic[] = kept.map((n) => ({ src: base + encodeURIComponent(n), name: n }));
+  if (read) pics.push({ src: fsRawUrl(read.machineId, read.path), name: path.slice(path.lastIndexOf('/') + 1) });
   return (
-    <div className="nc-tbody nc-pics">
-      {kept.map((n) => (
-        <Thumb key={n} src={base + encodeURIComponent(n)} name={n} />
-      ))}
-      {read && <Thumb src={fsRawUrl(read.machineId, read.path)} name={path.slice(path.lastIndexOf('/') + 1)} />}
+    <div className="nc-tbody nc-tool-pics">
+      <Thumbs pics={pics} />
     </div>
   );
 }

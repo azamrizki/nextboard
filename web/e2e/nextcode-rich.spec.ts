@@ -57,7 +57,16 @@ test('a NextCode reply: copy, run, previews, pictures and a diagram, on the boar
     await chat.locator('img.nc-img').click();
     const box = page.getByRole('dialog', { name: 'shot' });
     await expect(box.locator('.nc-lightbox-body img')).toBeVisible();
-    await box.getByRole('button', { name: 'Close dialog' }).click();
+    // the chat's pictures, in a row: the arrows step through them
+    await expect(box.getByRole('group', { name: 'Pictures of this chat' }).getByRole('button')).toHaveCount(3);
+    await page.keyboard.press('ArrowLeft');
+    const stepped = page.getByRole('dialog', { name: /^toolu_s.*\.png$/ });
+    await expect(stepped).toBeVisible();
+    await expect(stepped.locator('.foot-help')).toContainText('2 / 3');
+    await stepped.getByRole('button', { name: 'Close dialog' }).click();
+    // a thumbnail is a small square, whatever the picture's shape
+    const sq = await chat.locator('.nc-thumb').first().boundingBox();
+    expect(sq && Math.round(sq.width) === Math.round(sq.height) && sq.width <= 160).toBe(true);
 
     // the written file: its rendered preview, from the card's head
     const file = chat.locator('.nc-file');

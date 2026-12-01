@@ -1558,21 +1558,187 @@ textarea.control.nc-note {
   filter: brightness(1.08);
 }
 
-/* pictures */
+/* pictures: a small square each, cut to its middle (mockups/nextcode-thumbs); one is 160 px,
+   several 120, in a board card 120, the owner's own 96, on a phone three to a row */
+.nc-chat {
+  --nc-thumb: 160px;
+}
+.nc-pics.is-many,
+.nc-chat.is-card {
+  --nc-thumb: 120px;
+}
+.nc-sent-pics,
+.nc-chat.is-card .nc-sent-pics {
+  --nc-thumb: 96px;
+}
+.nc-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.nc-sent-pics {
+  justify-content: flex-end;
+  margin-top: var(--s-1);
+}
+.nc-tool-pics {
+  flex-direction: row;
+}
+.nc-pic {
+  position: relative;
+  display: inline-flex;
+}
+.nc-thumb,
 .nc-md img.nc-img {
-  display: block;
-  min-width: 48px;
-  min-height: 48px;
-  object-fit: contain;
-  max-width: min(100%, 340px);
-  max-height: 260px;
-  margin: var(--s-1) 0;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--nc-thumb);
+  height: var(--nc-thumb);
+  padding: 0;
   border: var(--hairline) solid var(--tile-border);
-  border-radius: var(--r-md);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-hover);
   cursor: zoom-in;
 }
-.nc-chat.is-card .nc-md img.nc-img {
-  max-width: min(100%, 220px);
+.nc-chat.is-card .nc-thumb,
+.nc-chat.is-card .nc-md img.nc-img,
+.nc-sent-pics .nc-thumb {
+  border-radius: 8px;
+}
+.nc-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nc-md img.nc-img {
+  display: block;
+  margin: var(--s-1) 0;
+  object-fit: cover;
+}
+/* smaller than its square, or a drawing: whole, on the checkerboard */
+.nc-thumb.is-fit,
+.nc-md img.nc-img.is-fit {
+  background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 14px 14px;
+}
+.nc-thumb.is-fit img {
+  object-fit: scale-down;
+}
+.nc-md img.nc-img.is-fit {
+  object-fit: scale-down;
+}
+.nc-thumb-meta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 16px var(--s-2) 6px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.62));
+  color: #fff;
+  font-size: 10.5px;
+  text-align: left;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.nc-thumb-meta b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-medium);
+}
+.nc-thumb-meta span {
+  margin-left: auto;
+  flex: none;
+  opacity: 0.8;
+  font-family: var(--font-mono);
+}
+.nc-thumb-zoom {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.5);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.nc-thumb-zoom svg {
+  width: 13px;
+  height: 13px;
+}
+.nc-thumb:hover,
+.nc-thumb:focus-visible,
+.nc-md img.nc-img:hover,
+.nc-md img.nc-img:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: -1px;
+}
+.nc-thumb:hover .nc-thumb-meta,
+.nc-thumb:hover .nc-thumb-zoom,
+.nc-thumb:focus-visible .nc-thumb-meta,
+.nc-thumb:focus-visible .nc-thumb-zoom {
+  opacity: 1;
+}
+/* small squares say nothing on the pointer but the zoom */
+.nc-sent-pics .nc-thumb-meta,
+.nc-chat.is-card .nc-thumb-meta,
+.nc-chat.is-phone .nc-thumb-meta {
+  display: none;
+}
+.nc-thumb.is-broken {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-align: center;
+  cursor: default;
+  overflow-wrap: anywhere;
+}
+.nc-thumb.is-broken svg {
+  width: 18px;
+  height: 18px;
+}
+.nc-pics-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  pointer-events: none;
+}
+.nc-pic:has(.nc-pics-more) .nc-thumb {
+  border-radius: 10px;
+}
+/* a phone: three to a row, as wide as the chat */
+.nc-chat.is-phone .nc-pics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.nc-chat.is-phone .nc-pic,
+.nc-chat.is-phone .nc-pic .nc-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.nc-chat.is-phone .nc-sent-pics {
+  grid-template-columns: repeat(3, 72px);
+  justify-content: end;
 }
 .nc-img-missing {
   display: inline-block;
@@ -1581,58 +1747,6 @@ textarea.control.nc-note {
   border-radius: var(--r-sm);
   color: var(--text-3);
   font-size: var(--fs-xs);
-}
-.nc-thumb {
-  display: inline-flex;
-  padding: 0;
-  border: var(--hairline) solid var(--tile-border);
-  border-radius: var(--r-md);
-  overflow: hidden;
-  background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 14px 14px;
-  cursor: zoom-in;
-  max-width: min(100%, 340px);
-}
-.nc-thumb img {
-  display: block;
-  min-width: 48px;
-  min-height: 48px;
-  max-width: 100%;
-  max-height: 220px;
-  object-fit: contain;
-  image-rendering: auto;
-}
-.nc-chat.is-card .nc-thumb {
-  max-width: min(100%, 220px);
-}
-.nc-thumb.is-svg img {
-  min-width: 96px;
-  min-height: 96px;
-}
-.nc-thumb.is-broken {
-  align-items: center;
-  gap: var(--s-1);
-  padding: var(--s-1) var(--s-2);
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  cursor: default;
-}
-.nc-thumb.is-broken svg {
-  width: 14px;
-  height: 14px;
-}
-.nc-pics,
-.nc-sent-pics {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.nc-sent-pics {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--s-1);
-}
-.nc-sent-pics .nc-thumb img {
-  max-height: 120px;
 }
 
 /* Copy on a reply: on the pointer, always on a phone */
@@ -1853,11 +1967,72 @@ textarea.control.nc-note {
   font-size: var(--fs-xs);
 }
 .nc-lightbox-body {
+  position: relative;
   display: grid;
   place-items: center;
-  max-height: 75vh;
+  min-height: 200px;
+  max-height: 72vh;
   overflow: auto;
   background: repeating-conic-gradient(var(--surface-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.nc-lb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.5);
+  color: #fff;
+  cursor: pointer;
+}
+.nc-lb-nav:hover {
+  background: rgb(0 0 0 / 0.7);
+}
+.nc-lb-nav.is-prev {
+  left: var(--s-3);
+}
+.nc-lb-nav.is-next {
+  right: var(--s-3);
+}
+.nc-lb-nav svg {
+  width: 18px;
+  height: 18px;
+}
+.nc-lb-strip {
+  display: flex;
+  justify-content: center;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  overflow-x: auto;
+  border-top: var(--hairline) solid var(--glass-border);
+}
+.nc-lb-s {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-hover);
+  opacity: 0.55;
+  cursor: pointer;
+}
+.nc-lb-s img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nc-lb-s.is-on,
+.nc-lb-s:hover {
+  opacity: 1;
+}
+.nc-lb-s.is-on {
+  border-color: var(--c-primary);
 }
 .nc-lightbox-body img {
   display: block;

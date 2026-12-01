@@ -4,7 +4,7 @@
 // where the console works (NcPlace), what its host can do (NcHost: a board or the Code view) and
 // the open preview; rendered Markdown reaches it through one click handler (data-nc-act).
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { api, errorMessage, fsRawUrl } from '../api';
 import { useHighlighter, useMarkdown } from '../board/lazy';
 import { Button } from '../components/Button';
@@ -93,12 +93,34 @@ export function placeOf(s: Session | undefined, project: Project | undefined, ho
 
 // ---- what is open ----
 
-type Opened = { t: 'file'; at: Located; line: number; title?: string } | { t: 'image'; src: string; name: string; download?: string } | null;
+/** A picture of the chat, for the lightbox. */
+export interface Pic {
+  src: string;
+  name: string;
+  download?: string;
+}
+
+type Opened = { t: 'file'; at: Located; line: number; title?: string } | { t: 'image'; pics: Pic[]; index: number } | null;
+
+/**
+ * The pictures of the chat around `from`, in the order they show (thumbnails and pictures in
+ * replies carry data-nc-pic), and where `src` is among them: the lightbox steps through them.
+ */
+function galleryAround(from: Element | null | undefined, pic: Pic): { pics: Pic[]; index: number } {
+  const root = from?.closest('.nc-chat');
+  const pics: Pic[] = [];
+  for (const n of root ? Array.from(root.querySelectorAll<HTMLElement>('[data-nc-pic]')) : []) {
+    const src = n.dataset.src;
+    if (src && !pics.some((p) => p.src === src)) pics.push({ src, name: n.dataset.name || 'Picture', download: n.dataset.download || undefined });
+  }
+  const index = pics.findIndex((p) => p.src === pic.src);
+  return index < 0 ? { pics: [pic], index: 0 } : { pics, index };
+}
 
 interface RichApi {
   openFile: (path: string, line?: number) => void;
   openLocated: (at: Located, line?: number) => void;
-  openImage: (src: string, name: string, download?: string) => void;
+  openImage: (pic: Pic, from?: Element | null) => void;
   openInCode: (at: Located, line?: number) => void;
   /** The click handler of rendered Markdown. */
   onClick: (e: MouseEvent<HTMLElement>) => void;
@@ -191,7 +213,7 @@ export function RichProvider({ children }: { children: ReactNode }) {
           return true;
         case 'image': {
           const img = el as HTMLImageElement;
-          setOpened({ t: 'image', src: img.currentSrc || img.src, name: img.alt || 'Picture' });
+          setOpened({ t: 'image', ...galleryAround(el, { src: img.dataset.src || img.currentSrc || img.src, name: img.alt || 'Picture' }) });
           return true;
         }
         default:
@@ -215,7 +237,7 @@ export function RichProvider({ children }: { children: ReactNode }) {
     return {
       openFile,
       openLocated,
-      openImage: (src, name, download) => setOpened({ t: 'image', src, name, download }),
+      openImage: (pic, from) => setOpened({ t: 'image', ...galleryAround(from, pic) }),
       openInCode: openInCodeView,
       onClick: (e) => handle(e.target, () => e.preventDefault()),
       onKeyDown: (e) => {
@@ -233,7 +255,7 @@ export function RichProvider({ children }: { children: ReactNode }) {
     <Rich.Provider value={api2}>
       {children}
       {opened?.t === 'file' && <FilePreview at={opened.at} line={opened.line} onClose={() => setOpened(null)} />}
-      {opened?.t === 'image' && <Lightbox src={opened.src} name={opened.name} download={opened.download} onClose={() => setOpened(null)} />}
+      {opened?.t === 'image' && <Lightbox pics={opened.pics} start={opened.index} onClose={() => setOpened(null)} />}
     </Rich.Provider>
   );
 }
@@ -470,23 +492,43 @@ function FilePreview({ at, line, onClose }: { at: Located; line: number; onClose
 
 // ---- a picture made large ----
 
-function Lightbox({ src, name, download, onClose }: { src: string; name: string; download?: string; onClose: () => void }) {
+function Lightbox({ pics, start, onClose }: { pics: Pic[]; start: number; onClose: () => void }) {
+  const [i, setI] = useState(start);
   const [full, setFull] = useState(false);
   const [size, setSize] = useState('');
+  const pic = pics[i] ?? pics[0];
+  const many = pics.length > 1;
+  const go = useCallback((d: number) => {
+    setI((x) => (x + d + pics.length) % pics.length);
+    setSize('');
+  }, [pics.length]);
+  // the arrows step through the chat's pictures
+  useEffect(() => {
+    if (!many) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        go(e.key === 'ArrowLeft' ? -1 : 1);
+      }
+    };
+    // captured, as the dialog keeps keys from going further
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [many, go]);
   return (
     <Modal
-      title={name}
+      title={pic.name}
       icon="image"
       size="lg"
       className={`nc-lightbox ${full ? 'is-full' : ''}`}
       onClose={onClose}
-      help={size}
+      help={[size, many ? `${i + 1} / ${pics.length}` : ''].filter(Boolean).join(' · ')}
       footer={
         <>
           <Button size="sm" variant="secondary" icon={full ? 'fit' : 'fullscreen'} onClick={() => setFull(!full)}>
             {full ? 'Fit' : 'Actual size'}
           </Button>
-          <a className="btn btn-secondary btn-sm" href={download ?? src} download={name}>
+          <a className="btn btn-secondary btn-sm" href={pic.download ?? pic.src} download={pic.name}>
             <Icon name="download" />
             Download
           </a>
@@ -494,28 +536,104 @@ function Lightbox({ src, name, download, onClose }: { src: string; name: string;
       }
     >
       <div className="nc-lightbox-body">
-        <img src={src} alt={name} onLoad={(e) => setSize(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)} />
+        <img key={pic.src} src={pic.src} alt={pic.name} onLoad={(e) => setSize(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)} />
+        {many && (
+          <>
+            <button type="button" className="nc-lb-nav is-prev" aria-label="Previous picture" title="Previous picture (←)" onClick={() => go(-1)}>
+              <Icon name="chevronLeft" />
+            </button>
+            <button type="button" className="nc-lb-nav is-next" aria-label="Next picture" title="Next picture (→)" onClick={() => go(1)}>
+              <Icon name="chevronRight" />
+            </button>
+          </>
+        )}
       </div>
+      {many && (
+        <div className="nc-lb-strip" role="group" aria-label="Pictures of this chat">
+          {pics.map((p, n) => (
+            <button key={p.src} type="button" className={`nc-lb-s ${n === i ? 'is-on' : ''}`} aria-label={p.name} aria-current={n === i ? 'true' : undefined} onClick={() => { setI(n); setSize(''); }}>
+              <img src={p.src} alt="" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
 
-/** A picture in the chat: a thumbnail that opens large. */
+/** A picture smaller than its box, or a drawing, is shown whole on the checkerboard instead of cut to fill it. */
+export function fitsWhole(img: HTMLImageElement): boolean {
+  const box = img.getBoundingClientRect();
+  return /\.svg(\?|$)|^data:image\/svg/i.test(img.currentSrc || img.src) || (img.naturalWidth <= box.width && img.naturalHeight <= box.height);
+}
+
+/** A picture in the chat: a small square thumbnail, cut to its middle, that opens large. */
 export function Thumb({ src, name, download, className = '' }: { src: string; name: string; download?: string; className?: string }) {
   const rich = useRich();
   const [broken, setBroken] = useState(false);
+  const [fit, setFit] = useState(false);
+  const [dims, setDims] = useState('');
   if (broken) {
     return (
-      <span className={`nc-thumb is-broken ${className}`} title={name}>
+      <span className={`nc-thumb is-broken ${className}`} title={`${name}: could not be shown`}>
         <Icon name="image" />
-        <span>{name}: could not be shown</span>
+        <span>{name}</span>
       </span>
     );
   }
   return (
-    <button type="button" className={`nc-thumb ${className}`} title={`${name}: show it large`} onClick={() => rich?.openImage(src, name, download)}>
-      <img src={src} alt={name} loading="lazy" onError={() => setBroken(true)} />
+    <button
+      type="button"
+      className={`nc-thumb ${fit ? 'is-fit' : ''} ${className}`}
+      title={`${name}: show it large`}
+      aria-label={`${name}: show it large`}
+      data-nc-pic=""
+      data-src={src}
+      data-name={name}
+      data-download={download}
+      onClick={(e) => rich?.openImage({ src, name, download }, e.currentTarget)}
+    >
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        onError={() => setBroken(true)}
+        onLoad={(e) => {
+          setFit(fitsWhole(e.currentTarget));
+          setDims(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`);
+        }}
+      />
+      <span className="nc-thumb-meta" aria-hidden="true">
+        <b>{name}</b>
+        {dims && <span>{dims}</span>}
+      </span>
+      <span className="nc-thumb-zoom" aria-hidden="true">
+        <Icon name="fullscreen" />
+      </span>
     </button>
   );
 }
 
+/** Thumbnails in a row: one large, several smaller; past four, the fourth says how many more (the lightbox has them all). */
+export function Thumbs({ pics, className = '' }: { pics: Pic[]; className?: string }) {
+  if (!pics.length) return null;
+  const many = pics.length > 1;
+  const cut = pics.length > 4;
+  const shown = cut ? pics.slice(0, 4) : pics;
+  return (
+    <div className={`nc-pics ${many ? 'is-many' : 'is-one'} ${className}`}>
+      {shown.map((p, n) => (
+        <span key={p.src} className="nc-pic">
+          <Thumb src={p.src} name={p.name} download={p.download} />
+          {cut && n === 3 && (
+            <span className="nc-pics-more" aria-hidden="true">
+              +{pics.length - 3}
+            </span>
+          )}
+        </span>
+      ))}
+      {/* the rest are in the lightbox's row */}
+      {cut && pics.slice(4).map((p) => <span key={p.src} hidden data-nc-pic="" data-src={p.src} data-name={p.name} data-download={p.download} />)}
+    </div>
+  );
+}

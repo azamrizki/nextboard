@@ -216,6 +216,10 @@ export function enhanceHtml(html: string, opts: EnhanceOptions = {}): string {
     }
     img.classList.add('nc-img');
     img.setAttribute('data-nc-act', 'image');
+    // one of the chat's pictures, for the lightbox's row
+    img.setAttribute('data-nc-pic', '');
+    img.setAttribute('data-src', img.getAttribute('src') ?? '');
+    img.setAttribute('data-name', img.getAttribute('alt') || 'Picture');
     img.setAttribute('tabindex', '0');
     img.setAttribute('role', 'button');
     if (!img.getAttribute('alt')) img.setAttribute('alt', 'Picture');

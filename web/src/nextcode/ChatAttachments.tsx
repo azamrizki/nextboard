@@ -11,7 +11,7 @@ import { isImagePath } from '../board/kinds';
 import { Icon } from '../components/Icon';
 import { formatBytes } from '../git/common';
 import type { AttachedPath } from './attach';
-import { NcPlace, Thumb } from './Rich';
+import { NcPlace, Thumbs } from './Rich';
 import '../styles/orch.css';
 
 export interface ChatAttachment {
@@ -163,13 +163,7 @@ export function SentFiles({ files }: { files: AttachedPath[] }) {
   const url = (f: AttachedPath) => `/api/sessions/${encodeURIComponent(place!.sessionId)}/attach/${encodeURIComponent(f.path.slice(f.path.lastIndexOf('/') + 1))}`;
   return (
     <>
-      {pics.length > 0 && (
-        <div className="nc-sent-pics" aria-label="Attached pictures">
-          {pics.map((f) => (
-            <Thumb key={f.path} src={url(f)} name={f.name} />
-          ))}
-        </div>
-      )}
+      {pics.length > 0 && <Thumbs pics={pics.map((f) => ({ src: url(f), name: f.name }))} className="nc-sent-pics" />}
       {rest.length > 0 && (
         <ul className="nc-sent-files" aria-label="Attached files">
           {rest.map((f) => (

@@ -541,8 +541,14 @@ of a terminal (`web/src/nextcode/`, `styles/nextcode.css`; mockup outside the re
     edit opens at the line it wrote); Bash has Copy for its command and its output. A result's
     pictures (`tool.images`, kept by the hub) and an image file a Read took show as thumbnails.
   - **Pictures:** `![](path)` in a reply is read from the console's machine (never the internet);
-    pictures the owner attached show as thumbnails (`GET /api/sessions/{id}/attach/{name}`). Any
-    picture opens large (Fit / Actual size, Download).
+    pictures the owner attached show as thumbnails (`GET /api/sessions/{id}/attach/{name}`).
+  - **Thumbnails** (mockup `mockups/nextcode-thumbs/`, 2026-12-01): every picture in the chat is a
+    small square cut to its middle (`cover`), rounded: one is 160 px, several 120 px, in a board
+    card 120 px, the owner's own 96 px, on a phone three to a row. A picture smaller than its square,
+    or a drawing (SVG), shows whole on a checkerboard. Past four, the fourth says "+N". The pointer
+    shows an accent outline, the name and size, and a zoom mark. A click opens the lightbox: the
+    picture whole, Actual size, Download, and every picture of the chat in a row, stepped through
+    with the arrows (buttons or ← →).
 - **@file:** `@` lists the console's files (its part, every part at a root, or its folder),
   fuzzy matched like Go to file; Enter or Tab inserts `@path`.
 - **One NextCode:** wherever NextCode is chosen (Spawn, All agents, new console, Compose, the
