@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mcpCall is one JSON-RPC call to the hub's MCP server of a console, as a CLI makes it.
@@ -96,6 +97,12 @@ func TestNextCodeSubAgents(t *testing.T) {
 		tool := c["tool"].(map[string]any)
 		if tool["status"] != "done" || !strings.HasPrefix(fmt.Sprint(tool["output"]), "Done: ") || children[c["id"].(string)] < 2 {
 			t.Fatalf("card %v (children %d)", c, children[c["id"].(string)])
+		}
+		// it keeps when it began, and says when it finished
+		began, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(c["at"]))
+		ended, err := time.Parse(time.RFC3339Nano, fmt.Sprint(tool["ended"]))
+		if err != nil || began.IsZero() || ended.Before(began) {
+			t.Fatalf("card times: at %v, ended %v", c["at"], tool["ended"])
 		}
 	}
 	// two CLIs started for them, each a conversation of its own; the console's own is untouched

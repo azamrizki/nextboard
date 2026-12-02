@@ -2048,3 +2048,353 @@ textarea.control.nc-note {
 .modal.nc-lightbox .foot-actions a.btn {
   text-decoration: none;
 }
+
+/* ---- sub-agents at work (nextcode/SubAgents.tsx; mockups/nextcode-subagents) ---- */
+.nc-sa-spin {
+  width: 12px;
+  height: 12px;
+  color: var(--c-info);
+}
+.nc-sa-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-warning);
+}
+.nc-sa-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.nc-sa-icon.is-done {
+  color: var(--tint-success-text);
+}
+.nc-sa-icon.is-failed,
+.nc-sa-icon.is-stopped {
+  color: var(--c-danger-300);
+}
+/* a sub-agent's head: its state, task and tag, tools and time, and what it does now */
+.nc-sa-head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--s-2);
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.nc-sa-head:hover {
+  background: var(--surface-hover);
+}
+.nc-sa-mark {
+  display: grid;
+  place-items: center;
+}
+.nc-sa-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.nc-sa-name b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+}
+.nc-sa-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+}
+.nc-sa-tag.is-working {
+  color: var(--tint-info-text);
+  background: var(--tint-info-bg);
+}
+.nc-sa-tag.is-needs {
+  color: var(--tint-warning-text);
+  background: var(--tint-warning-bg);
+}
+.nc-sa-tag.is-done {
+  color: var(--tint-success-text);
+  background: var(--tint-success-bg);
+}
+.nc-sa-tag.is-failed,
+.nc-sa-tag.is-stopped {
+  color: var(--c-danger-300);
+  background: color-mix(in srgb, var(--c-danger-300) 14%, transparent);
+}
+.nc-sa-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.nc-sa-meta .nc-chev {
+  width: 13px;
+  height: 13px;
+}
+.nc-sa-now {
+  grid-column: 2 / 4;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.nc-sa-now svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.nc-sa.is-needs > .nc-sa-head {
+  background: color-mix(in srgb, var(--c-warning) 7%, transparent);
+}
+.nc-sa.is-needs .nc-sa-now {
+  color: var(--tint-warning-text);
+}
+.nc-sa.is-failed .nc-sa-now,
+.nc-sa.is-stopped .nc-sa-now {
+  color: var(--c-danger-300);
+}
+/* in a group: rows, one under the other */
+.nc-sub.is-row {
+  border: 0;
+  border-top: var(--hairline) solid var(--tile-border);
+  border-radius: 0;
+  background: none;
+}
+.nc-sub-body:has(> .nc-sub.is-row) {
+  gap: 0;
+  padding: 0;
+  border-top: 0;
+}
+.nc-sub.is-row > .nc-sub-body {
+  padding-left: calc(var(--s-3) + 16px + var(--s-2));
+  background: var(--surface-hover);
+}
+/* the group's count: done, working, needs you, the time, and a bar of how many are done */
+.nc-sa-sum {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.nc-sa-sum .is-done {
+  color: var(--tint-success-text);
+}
+.nc-sa-sum .is-working {
+  color: var(--tint-info-text);
+}
+.nc-sa-sum .is-needs {
+  color: var(--tint-warning-text);
+}
+.nc-sa-sum .is-failed {
+  color: var(--c-danger-300);
+}
+.nc-sa-bar {
+  display: inline-block;
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-active);
+  overflow: hidden;
+}
+.nc-sa-bar i {
+  display: block;
+  height: 100%;
+  background: var(--tint-success-text);
+  transition: width var(--t-fast) var(--ease);
+}
+.nc-chat.is-card .nc-sa-sum .is-done,
+.nc-chat.is-phone .nc-sa-sum .is-done,
+.nc-chat.is-card .nc-sa-bar,
+.nc-chat.is-phone .nc-sa-bar {
+  display: none;
+}
+.nc-chat.is-card .nc-sa-tag,
+.nc-chat.is-phone .nc-sa-tag {
+  display: none;
+}
+
+/* the tray over the composer (the tab) */
+.nc-sa-tray {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-bottom: var(--s-2);
+  padding: var(--s-2);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-lg);
+  background: var(--island-raised);
+}
+.nc-sa-tray-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-1);
+  font-size: var(--fs-xs);
+}
+.nc-sa-tray-head > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-2);
+}
+.nc-sa-tray-head .nc-tact {
+  margin-left: auto;
+}
+.nc-sa-chips {
+  display: flex;
+  gap: var(--s-1);
+  overflow-x: auto;
+}
+.nc-sa-chip {
+  flex: 1 1 0;
+  min-width: 140px;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px var(--s-2);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-md);
+  background: var(--surface-hover);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.nc-sa-chip:hover {
+  background: var(--surface-active);
+}
+.nc-sa-chip-l1 {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.nc-sa-chip-l1 b {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: var(--fw-semibold);
+}
+.nc-sa-chip-l1 > span:last-child {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+.nc-sa-chip-l2 {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.nc-sa-chip.is-needs {
+  border-color: var(--tint-warning-border);
+  background: var(--tint-warning-bg);
+}
+.nc-sa-chip.is-needs .nc-sa-chip-l2 {
+  color: var(--tint-warning-text);
+}
+.nc-sa-chip.is-done,
+.nc-sa-chip.is-failed,
+.nc-sa-chip.is-stopped {
+  opacity: 0.7;
+}
+/* a board card, a phone: one pill that lists them */
+.nc-sa-pillrow {
+  display: flex;
+  margin-bottom: var(--s-2);
+}
+.nc-sa-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 28px;
+  padding: 0 var(--s-3);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--r-pill);
+  background: var(--island-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.nc-sa-pill svg {
+  width: 13px;
+  height: 13px;
+}
+.nc-sa-pill.is-needs {
+  border-color: var(--tint-warning-border);
+}
+.nc-sa-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-2);
+}
+.nc-sa-pop .nc-sa-chip {
+  max-width: none;
+}
+.nc-sa-pophead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: 0 var(--s-1) var(--s-1);
+  font-size: var(--fs-sm);
+}
+.nc-sa-pophead span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+/* the toolbar's and a board card's badge */
+.nc-sa-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-pill);
+  color: var(--tint-info-text);
+  background: var(--tint-info-bg);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.nc-sa-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+.nc-sa-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.nc-sa-dots i.is-needs {
+  background: var(--c-warning);
+}
+.nc-sa-dots i.is-done {
+  background: var(--tint-success-text);
+}
+.nc-sa-dots i.is-failed,
+.nc-sa-dots i.is-stopped {
+  background: var(--c-danger-300);
+}

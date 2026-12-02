@@ -23,6 +23,8 @@ import { groupItems, groupStreams, type Stream } from './reducer';
 import { ModelMenu } from './ModelMenu';
 import { RequestCard } from './RequestCard';
 import { RichScope } from './RichScope';
+import { currentSubAgents, type SubAgentInfo } from './subagents';
+import { ChatRequests, SubAgentBadge, SubAgentFocus, SubAgentTray, useTick } from './SubAgents';
 import type { Item, PermissionMode, Status } from './types';
 import { useNextCode, type NextCodeChatController } from './useNextCode';
 import '../styles/nextcode.css';
@@ -112,9 +114,10 @@ interface ToolbarProps {
   agent: Agent | undefined;
   disabled: boolean;
   onModel: (c: ModelChange) => Promise<boolean>;
+  subAgents: SubAgentInfo[];
 }
 
-function Toolbar({ engine, status, mode, onMode, session, agent, disabled, onModel }: ToolbarProps) {
+function Toolbar({ engine, status, mode, onMode, session, agent, disabled, onModel, subAgents }: ToolbarProps) {
   const cost = costText(status?.costUsd);
   const limit = rateLimitText(status?.rateLimit, engine);
   const modes = modesFor(engine);
@@ -151,6 +154,7 @@ function Toolbar({ engine, status, mode, onMode, session, agent, disabled, onMod
         ))}
       </div>
       <div className="nc-usage">
+        <SubAgentBadge list={subAgents} />
         {tokens > 0 && <span title={`Last turn: ${usage!.input} in, ${usage!.output} out, ${usage!.cacheRead} read from the cache, ${usage!.cacheWrite} written to it`}>{tokens >= 1000 ? `${(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k tokens` : `${tokens} tokens`}</span>}
         {cost && <span title="What this conversation has cost so far">{cost}</span>}
         {limit && <span className={/reached/.test(limit) ? 'is-bad' : ''}>{limit}</span>}
@@ -188,6 +192,11 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
   // NextCode's own commands (/model, /effort, /mode) on every engine, then the CLI's
   const commands = useMemo(() => withNextCodeCommands(status?.commands ?? []), [status?.commands]);
   const waitingFor = useMemo(() => new Set(state.requests.map((r) => r.toolUseId ?? '').filter(Boolean)), [state.requests]);
+  // the sub-agents of this turn: the tray over the composer and the toolbar's badge
+  const subAgents = useMemo(() => currentSubAgents(state.items, tree.children, streams.children, state.requests), [state.items, tree.children, streams.children, state.requests]);
+  const subNow = useTick(subAgents.some((a) => a.state === 'working'));
+  const [subFocus, setSubFocus] = useState({ id: '', n: 0 });
+  const focusSub = useMemo(() => ({ ...subFocus, focus: (id: string) => setSubFocus((f) => ({ id, n: f.n + 1 })) }), [subFocus]);
 
   const who = session ? (session.handle ? `@${session.handle}` : session.name) : 'NextCode';
   const live = liveLine(session?.agentState, session?.activity, status, chat.conn === 'open');
@@ -287,7 +296,7 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
     <RichScope sessionId={sessionId}>
     <ChatAccount.Provider value={account}>
       <div ref={dropRef} className={`nc-chat is-${variant} ${className}`} data-session={sessionId}>
-        {variant === 'tab' && <Toolbar engine={engine} status={status} mode={mode} onMode={(m) => void chat.setMode(m)} session={session} agent={agent} disabled={ended} onModel={chat.setModel} />}
+        {variant === 'tab' && <Toolbar engine={engine} status={status} mode={mode} onMode={(m) => void chat.setMode(m)} session={session} agent={agent} disabled={ended} onModel={chat.setModel} subAgents={subAgents} />}
         <div className="nc-scroll-wrap">
           <div className="nc-scroll" ref={scrollRef} onScroll={onScroll} tabIndex={0} aria-label={`Conversation with ${who}`}>
             <div className="nc-col" ref={contentRef}>
@@ -315,6 +324,8 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
                 </div>
               )}
               <AskedShown.Provider value={askedShown}>
+                <ChatRequests.Provider value={state.requests}>
+                <SubAgentFocus.Provider value={focusSub}>
                 <ChildItems.Provider value={tree.children}>
                   <ChildStreams.Provider value={streams.children}>
                     {rows.map((r, i) =>
@@ -327,6 +338,8 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
                     {tailStreams.length > 0 && lastRow?.t !== 'agent' && <AgentRun items={[]} streams={tailStreams} compact={compact} waitingFor={waitingFor} />}
                   </ChildStreams.Provider>
                 </ChildItems.Provider>
+                </SubAgentFocus.Provider>
+                </ChatRequests.Provider>
               </AskedShown.Provider>
               {state.requests.map((r) => (
                 <RequestCard key={r.id} req={r} act={act} compact={compact} stacked={variant === 'phone'} />
@@ -355,6 +368,9 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
                 {status.error}
               </p>
             )}
+            <SubAgentFocus.Provider value={focusSub}>
+              <SubAgentTray list={subAgents} now={subNow} wide={variant === 'tab'} />
+            </SubAgentFocus.Provider>
             <Composer
               sessionId={sessionId}
               who={who}

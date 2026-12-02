@@ -5,6 +5,7 @@
 #   "run tests"  asks to run `npm test`, then reports the result
 #   "ask"        asks a multiple-choice question, then says the answer
 #   "plan"       gives a plan to approve; sent back, it gives a second one (v2)
+#   "subagents"  runs a Task (Claude Code's sub-agent) whose Bash takes 4 s, then reports
 #   "rich"       writes a Markdown file and reads a picture in its folder, gets a screenshot from
 #                a tool, and answers with a shell block, a path, a dev server, a diagram and a picture
 #   anything     streams "Done: <text>" in two parts
@@ -58,6 +59,13 @@ while IFS= read -r line; do
       choice=$(printf '%s' "$ans" | sed -n 's/.*"Which colour?":"\([^"]*\)".*/\1/p')
       printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%s","content":"answered"}]},"parent_tool_use_id":null}\n' "$n"
       printf '{"type":"assistant","message":{"id":"%sb","content":[{"type":"text","text":"You chose %s."}]},"parent_tool_use_id":null}\n' "$msg" "$choice";;
+    "subagents")
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}a\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_tk$n\",\"name\":\"Task\",\"input\":{\"description\":\"Port select\",\"prompt\":\"Port the select to Svelte\",\"subagent_type\":\"general-purpose\"}}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}b\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_sb$n\",\"name\":\"Bash\",\"input\":{\"command\":\"pnpm vitest run select\"}}]},\"parent_tool_use_id\":\"toolu_tk$n\"}"
+      sleep 4
+      printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_sb$n\",\"content\":\"Tests: 4 passed\"}]},\"parent_tool_use_id\":\"toolu_tk$n\"}"
+      printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_tk$n\",\"content\":\"Select ported, 4 tests pass.\"}]},\"parent_tool_use_id\":null}"
+      printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"id\":\"${msg}c\",\"content\":[{\"type\":\"text\",\"text\":\"The sub-agent is done.\"}]},\"parent_tool_use_id\":null}";;
     "rich")
       port=$(cat .fake-port 2>/dev/null || echo 5173)
       mkdir -p docs

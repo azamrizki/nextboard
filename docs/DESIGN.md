@@ -510,6 +510,19 @@ of a terminal (`web/src/nextcode/`, `styles/nextcode.css`; mockup outside the re
   (users icon) saying "2 tasks · API routes, web pages"; inside it one "Agent" card per task,
   each a sub-agent group as for Claude Code's Task: its task, then its work as it streams, its
   report as the card's result. A sub-agent's permission request is a request card of the chat.
+- **Sub-agents at work** (mockup `mockups/nextcode-subagents/`, 2026-12-02; `nextcode/subagents.ts`,
+  `SubAgents.tsx`): each sub-agent's card (NextCode's "Agent", Claude Code's Task) heads with its
+  state (blue spinner working, amber needs you, green done, red failed or stopped), its task, the
+  state as a tag, its tool count and time (from its start to its end, or to the request it waits
+  on), and a second line: what it does now (its running call, "Writing…", "Thinking…", what it
+  asks), or how it ended (the first line of its report, or why it failed). In NextCode's group they
+  are rows that open on a click; the group's head counts done / working / needs you with the time
+  and a bar of how many are done. While any works: a tray over the composer with a chip each
+  (the tab; foldable, kept per browser), a pill that lists them (a board card, a phone); a pick
+  opens its card and scrolls to it; it goes 4 s after the last one ends. The toolbar says "N
+  sub-agents working" and a board card's header shows the count, a dot each. The sub-agents are
+  those after the owner's last message, and any still at work before it. The hub keeps a NextCode
+  sub-agent card's start as its `at` and its end as `tool.ended`.
 - **NextCode's commands:** the composer's "/" list starts with NextCode's own, `model`,
   `effort` and `mode`, then the CLI's. NextCode answers them in the chat itself: the command as a
   bubble and a notice row ("Effort: high, from the next message, on every model of this chat."),

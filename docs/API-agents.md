@@ -902,12 +902,17 @@ Every agent launch on This PC whose CLI accepts context (`claude`, `codex`, `ope
 
 **At the project root** (§21.2), shells and agents alike: the hub syncs the root folder before every launch, and a sync that fails fails the launch, since the console would see no parts. An agent there gets the real folders of its linked parts (Claude Code's `permissions.additionalDirectories`, Codex's `--add-dir`, OpenCode's `external_directory`), its root trusted where the hub may say so, the blocked list of every part, and a launch prompt that points to the root's `CLAUDE.md`/`AGENTS.md` instead of the list of parts other consoles get.
 
-### 22.1 Where agents keep files on servers (owner's convention, 2026-12-01)
+### 22.1 Where agents keep files (owner's convention, 2026-12-01)
 
 Every agent of a project that takes context gets the same rule in its system prompt, terminal agents (`<data>/agents/prompts/<sid>.md`, before the commit rule) and NextCode (its own prompt, every engine) alike: `agent.StorageRule(projectID, <data>)`, with the project's id filled in. A console in no project gets none.
 
+| Machine | Folder |
+|---|---|
+| a server the agent reaches (ssh, the hub's server tools) | `~/.nextboard/<project id>/` in the home of the server user it works as |
+| This PC, where its commands run (2026-12-02) | `~/.nextboard-agents/<project id>/`: `~/.nextboard` here is NextBoard's own `<data>` by default, which agents must never write in. An agent of a project on This PC had put its scratch files in `<data>/<project id>/tmp/`, where the chat could not show them either (the file API is closed to `<data>`) |
+
 ```
-~/.nextboard/                    700  in the home of the server user the agent works as
+<top>/                           700  ~/.nextboard on a server, ~/.nextboard-agents on This PC
 ├── <file>                            a file for more than one project (rare)
 └── <project id>/                700  p_xxxxxxxxxx, never the name: two projects never share one
     ├── backups/                      copies taken before a change (.env, config, permissions, small dumps)
@@ -920,8 +925,8 @@ Every agent of a project that takes context gets the same rule in its system pro
 
 - A folder is made when first needed (`install -d -m 700`); never inside a repository, a web root, `/tmp` or a folder of the agent's own making.
 - **Scratch files** go in `tmp/`, never `/tmp` (shared by every user of the server): a unique name from `mktemp -p`, made under `umask 077` in a subshell only (never for the whole shell: a framework's cache written after it would become unreadable to the web server, as happened on 2026-11-28), deleted at the end of the same command, also on failure (`trap 'rm -f "$f"' EXIT`). What is worth keeping moves to another kind; nothing may rely on an old file in `tmp/`.
-- `~/.nextboard` is never opened up for another user (`sudo -u <user>`): the content goes on stdin, as an argument, or through a separate file made for that user and removed right after.
-- On This PC, `<data>` (`~/.nextboard` by default) is NextBoard's own data folder: the rule names it, and agents must not write there.
+- These folders are never opened up for another user (`sudo -u <user>`): the content goes on stdin, as an argument, or through a separate file made for that user and removed right after.
+- The rule names `<data>` and says never to create, write or delete anything in it.
 - An instruction, not a lock: the hub does not create or check these folders. Tested: `TestStorageRule` (`internal/agent`), `TestLaunchStorageRule` and NextCode's prompt in `TestNextCodeKit` (`internal/server`).
 
 ## 23. MCP servers in NextBoard
@@ -1288,9 +1293,10 @@ NB_NEXTCODE_GUARD  {"blocked":[patterns],"sandbox":{"network":bool,"write":[dirs
   "id": "msg_01…/0",                 // the CLI's ids where it has them (tool calls: their tool_use id)
   "kind": "user",                    // user | text | thinking | tool | prompt (a sub-agent's task) | error | notice | answer
   "at": "…", "text": "…",            // Markdown for text; thinking may be empty (the CLI hides it)
-  "tool": {"name": "Bash", "input": {…}, "output": "…", "status": "running", "clipped": false, "images": ["toolu_…-1.png"]},
+  "tool": {"name": "Bash", "input": {…}, "output": "…", "status": "running", "clipped": false, "images": ["toolu_…-1.png"], "ended": "…"},
                                      // status: running | done | error | denied | stopped; input ≤ 64 KB, output ≤ 32 KB (head and tail)
                                      // images: the pictures its result returned that were kept, below (left out when none)
+                                     // ended: a sub-agent's card (NextCode's agent tool) only: when it finished; its `at` is when it began
   "parent": "toolu_…",               // the sub-agent's tool call, "" in the main conversation
   "stream": "msg_01…/0",             // the id it had while streamed (frames block/delta)
   "answer": {…}                      // kind answer only, below
@@ -1331,7 +1337,7 @@ The chat is kept in `<data>/nextcode/<sessionId>.jsonl` (JSON lines, `0600`). It
 **Pictures of a tool's result** (a screenshot, an image file read). The tool's `output` keeps `[image]` for each image block, as before; the picture itself is kept in `<data>/nextcode/<sessionId>.images/` (folder `0700`, files `0600`) and its file name is listed in the tool's `images` (`[]string`, in the result's order), which the chat file keeps like the rest of the item. The folder is removed with the console (a chat set aside by a fresh start shares it).
 - Kept: `image/png`, `image/jpeg`, `image/gif`, `image/webp` given as base64, Claude's block `{"type":"image","source":{"type":"base64","media_type","data"}}` or MCP's `{"type":"image","mimeType","data"}`; at most 10 MB decoded each and 8 per tool result. Anything else (another type, a URL source, bad base64, too big, the 9th on) is left out silently, its `[image]` still in `output`.
 - Name: `<tool call id>-<n>.<ext>` (`n` from 1 among the pictures kept; the id with every character outside `[A-Za-z0-9_-]` made `_`, ≤ 100 characters; `ext` `png` | `jpg` | `gif` | `webp`), always `^[A-Za-z0-9_-]{1,120}\.(png|jpg|gif|webp)$`. A result the CLI gives again writes the same names over the same files: no duplicates.
-- Engines: Claude Code (`nextcode`) and NextCode's own agent (`nextcode-api`, the same stream-json; its tools give text only today, so none yet); Codex (`nextcode-codex`) for an MCP tool's result (`mcpToolCall`), its other items carry no pictures. A sub-agent's chat is in memory only and keeps none.
+- Engines: Claude Code (`nextcode`) and NextCode's own agent (`nextcode-api`, the same stream-json; its tools give text only today, so none yet); Codex (`nextcode-codex`) for an MCP tool's result (`mcpToolCall`), its other items carry no pictures. A sub-agent's chat is in memory only; the pictures its tools return are kept in its console's folder all the same (`nextcode.Config.Images`), so they show under its card and are served by the console's route.
 
 **REST** (every route `409 not_nextcode` for a terminal console):
 - `GET /api/sessions/{id}/nextcode?before=<item id>&limit=1–1000` → `{"items", "more", "requests", "status"}`: the latest 300 items, or those before an item.
@@ -1364,7 +1370,7 @@ The chat is kept in `<data>/nextcode/<sessionId>.jsonl` (JSON lines, `0600`). It
 A view that falls behind is closed with `1013` and reconnects for a new snapshot.
 
 **Tested**:
-- unit (`internal/nextcode`, a fake CLI in the shapes of Claude Code 2.1.329): a tool result's pictures kept as files with their names on the tool and `[image]` in its output, the types and limits, the name pattern, the same result again overwriting, the names after a restart, Codex's MCP shape (`TestToolOutputImages`, `TestImageFileNames`, `TestToolImagesKeptBesideTheChat`, `TestCodexMCPResultImages`); streamed text, history after a restart, allow, allow always, deny, a question and its answer item (answered, skipped, kept after a restart, under a sub-agent's card), a plan and its decision (sent back with a note and without, an unknown mode refused, approved into Accept edits with the mode in the approval and set after it, approved as it is, kept after a restart), stop, a failed turn, a CLI that ends by itself, idle exit and resume, sub-agents, an unknown control request;
+- unit (`internal/nextcode`, a fake CLI in the shapes of Claude Code 2.1.329): a tool result's pictures kept as files with their names on the tool and `[image]` in its output, the types and limits, the name pattern, the same result again overwriting, the names after a restart, Codex's MCP shape (`TestToolOutputImages`, `TestImageFileNames`, `TestToolImagesKeptBesideTheChat`, `TestSubAgentImagesKeptWithTheConsole`, `TestCodexMCPResultImages`); streamed text, history after a restart, allow, allow always, deny, a question and its answer item (answered, skipped, kept after a restart, under a sub-agent's card), a plan and its decision (sent back with a note and without, an unknown mode refused, approved into Accept edits with the mode in the approval and set after it, approved as it is, kept after a restart), stop, a failed turn, a CLI that ends by itself, idle exit and resume, sub-agents, an unknown control request;
 - `internal/agent`: the headless launch has the terminal launch's arguments and environment, and the terminal agents are unchanged;
 - `internal/server` (with a shell fake):
   - a NextCode console end to end through REST, WebSocket and a delivery;

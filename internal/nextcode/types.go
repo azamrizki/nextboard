@@ -86,6 +86,9 @@ type Tool struct {
 	// Images: the pictures of the result that were kept (an "[image]" in Output each), in order,
 	// by file name: GET /api/sessions/{id}/nextcode/images/{name} (images.go).
 	Images []string `json:"images,omitempty"`
+	// Ended: when a sub-agent's card (NextCode's agent tool) finished; its item's At is when it
+	// began, so the chat shows how long it worked.
+	Ended *time.Time `json:"ended,omitempty"`
 }
 
 // Request kinds.

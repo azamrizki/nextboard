@@ -14,11 +14,13 @@ import { splitAttachedLine } from './attach';
 import { SentFiles } from './ChatAttachments';
 import { hunks, toolDiff, type Diff } from './diff';
 import { approvedIn, isLoginError, loginHelp } from './format';
-import type { Stream } from './reducer';
+import { NEXTCODE_AGENTS_TOOL, type Stream } from './reducer';
 import { splitBlocks, useSmoothText } from './smooth';
 import { answerLines, answerTime, inputOf, inputText, planOf, planTitle, questionsOf, tail, todosOf, toolArg, toolIcon, toolLabel, toolLook, toolMeta, toolPath } from './tools';
 import { copyAndSay, CodeLines, FileMarkdown, fitsWhole, NcPlace, Thumb, Thumbs, useMermaid, useRich, type ChatPlace, type Located, type Pic } from './Rich';
 import { enhanceHtml, fileKind, isImagePath } from './rich';
+import { isSubAgentCard, subAgentInfo } from './subagents';
+import { ChatRequests, SubAgentFocus, SubAgentHead, SubAgentsSummary, useTick } from './SubAgents';
 import type { Item, Tool } from './types';
 
 /**
@@ -526,32 +528,54 @@ function WriteCard({ tool, compact, waiting }: { tool: Tool; compact: boolean; w
 
 function SubAgent({ item, compact, waitingFor, waiting }: ToolProps) {
   const tool = item.tool!;
-  const childItems = useContext(ChildItems).get(item.id) ?? NO_ITEMS;
-  const childStreams = useContext(ChildStreams).get(item.id) ?? NO_STREAMS;
+  const allItems = useContext(ChildItems);
+  const allStreams = useContext(ChildStreams);
+  const requests = useContext(ChatRequests);
+  const focus = useContext(SubAgentFocus);
+  const childItems = allItems.get(item.id) ?? NO_ITEMS;
+  const childStreams = allStreams.get(item.id) ?? NO_STREAMS;
   const running = tool.status === 'running';
+  // one sub-agent's own card (a row of NextCode's group, or Claude Code's Task), or NextCode's group
+  const card = isSubAgentCard(item);
+  const inGroup = card && !!item.parent;
+  const info = card ? subAgentInfo(item, childItems, childStreams, requests) : null;
+  const members = useMemo(
+    () => (!card && tool.name === NEXTCODE_AGENTS_TOOL ? childItems.filter(isSubAgentCard).map((c) => subAgentInfo(c, allItems.get(c.id) ?? NO_ITEMS, allStreams.get(c.id) ?? NO_STREAMS, requests)) : []),
+    [card, tool.name, childItems, allItems, allStreams, requests],
+  );
+  const now = useTick(running);
   const [open, setOpen] = useState<boolean | null>(null);
-  // open while it works in a wide view; a finished one folds unless opened
-  const shown = open ?? (running && !compact);
+  // open while it works in a wide view (a row of a group stays a row); a finished one folds unless opened
+  const shown = open ?? (running && !compact && !inGroup);
+  const ref = useRef<HTMLDivElement>(null);
+  // the tray asked for this one, or for one of this group's: it opens and comes into sight
+  useEffect(() => {
+    if (!focus.n) return;
+    if (focus.id === item.id) {
+      setOpen(true);
+      window.setTimeout(() => ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+    } else if (members.some((m) => m.id === focus.id)) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new focus only
+  }, [focus.n]);
   const calls = childItems.filter((c) => c.kind === 'tool').length;
   const o = (tool.input ?? {}) as Record<string, unknown>;
   const kind = typeof o.subagent_type === 'string' && o.subagent_type !== 'general-purpose' ? o.subagent_type : '';
   const arg = toolArg(tool.name, tool.input, compact);
+  const state = members.length ? <SubAgentsSummary list={members} now={now} start={Date.parse(item.at) || 0} /> : <ToolState tool={tool} waiting={waiting} done={`${calls} ${calls === 1 ? 'tool' : 'tools'}`} />;
   return (
-    <div className={`nc-sub ${shown ? 'is-open' : ''}`}>
-      <ToolHead
-        tool={tool}
-        arg={kind ? `${arg} · ${kind}` : arg}
-        open={shown}
-        onToggle={() => setOpen(!shown)}
-        state={<ToolState tool={tool} waiting={waiting} done={`${calls} ${calls === 1 ? 'tool' : 'tools'}`} />}
-      />
+    <div ref={ref} className={`nc-sub ${shown ? 'is-open' : ''} ${info ? `nc-sa is-${info.state}` : ''} ${inGroup ? 'is-row' : ''}`} data-subagent={card ? item.id : undefined}>
+      {info ? (
+        <SubAgentHead info={info} open={shown} onToggle={() => setOpen(!shown)} now={now} />
+      ) : (
+        <ToolHead tool={tool} arg={kind ? `${arg} · ${kind}` : arg} open={shown} onToggle={() => setOpen(!shown)} state={state} />
+      )}
       {shown && (
         <div className="nc-sub-body">
           {childItems.map((c) => (
             <ItemView key={c.id} item={c} compact waitingFor={waitingFor} nested />
           ))}
-          {childStreams.map((s) => (
-            <StreamView key={s.id} stream={s} compact />
+          {childStreams.map((st) => (
+            <StreamView key={st.id} stream={st} compact />
           ))}
           {!childItems.length && !childStreams.length && <p className="nc-quiet">{running ? 'Starting…' : 'Nothing was kept of its work.'}</p>}
           {tool.output && !running && (

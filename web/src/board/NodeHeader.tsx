@@ -299,6 +299,8 @@ interface NodeHeaderProps {
   /** Per-console text size override (null = global) and the effective scale. */
   textOverride: number | null;
   textScale: number;
+  /** Before the agent's pill: a NextCode card's sub-agents at work. */
+  extra?: ReactNode;
 }
 
 /**
@@ -456,7 +458,7 @@ export function useConsoleMenu(nodeId: string, session: Session, actions: Return
   return items;
 }
 
-export function NodeHeader({ nodeId, session, machine, socket, actions, textOverride, textScale }: NodeHeaderProps) {
+export function NodeHeader({ nodeId, session, machine, socket, actions, textOverride, textScale, extra }: NodeHeaderProps) {
   const { ctl, ui } = useBoardEnv();
   const profile = useProfile(session.profileId || undefined);
   const settings = useSettings();
@@ -667,6 +669,7 @@ export function NodeHeader({ nodeId, session, machine, socket, actions, textOver
 
       <QueueBadge session={session} />
 
+      {extra}
       <AgentPillView pill={pill} />
 
       {isRemote && (

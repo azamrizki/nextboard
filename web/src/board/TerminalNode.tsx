@@ -3,7 +3,7 @@
 // The hub creates and deletes these nodes together with their session.
 // No backdrop-filter on nodes (DESIGN.md §3.5) so pan/zoom stays smooth.
 
-import { memo, useRef, type CSSProperties } from 'react';
+import { memo, useMemo, useRef, type CSSProperties } from 'react';
 import { AgentBar } from '../agents/AgentBar';
 import { DraftBar } from '../agents/DraftBar';
 import { fontPx, overrideOf, useGlobalTextScale } from '../agents/textSize';
@@ -21,6 +21,8 @@ import { useLayout } from '../lib/layout';
 import { useIsNextCode } from '../nextcode/detect';
 import { NextCodeChat } from '../nextcode/NextCodeChat';
 import { useNextCode } from '../nextcode/useNextCode';
+import { chatSubAgents } from '../nextcode/subagents';
+import { SubAgentBadge } from '../nextcode/SubAgents';
 
 function TerminalNodeImpl({ id, data, selected }: NodeProps<FlowNode>) {
   const sessionId = typeof data.node.data.sessionId === 'string' ? data.node.data.sessionId : '';
@@ -122,6 +124,7 @@ function NextCodeCard({ nodeId, session, selected, textOverride }: TerminalCardP
   const resize = useResizeHistory(nodeId);
   const globalScale = useGlobalTextScale();
   const chat = useNextCode(session.id);
+  const subAgents = useMemo(() => chatSubAgents(chat.state), [chat.state]);
   const actions = useConsoleActions(nodeId, session, machine);
   const phone = useLayout().layout === 'phone';
   const needsYou = session.agentState === 'needsYou';
@@ -145,7 +148,7 @@ function NextCodeCard({ nodeId, session, selected, textOverride }: TerminalCardP
         data-session={session.id}
         data-state={session.agentState ?? ''}
       >
-        <NodeHeader nodeId={nodeId} session={session} machine={workplace} socket={chat.conn} actions={actions} textOverride={textOverride} textScale={textOverride ?? globalScale} />
+        <NodeHeader nodeId={nodeId} session={session} machine={workplace} socket={chat.conn} actions={actions} textOverride={textOverride} textScale={textOverride ?? globalScale} extra={<SubAgentBadge list={subAgents} compact />} />
         {session.error && session.status === 'error' && <div className="node-error">{session.error}</div>}
         <AgentBar session={session} agent={actions.agent} onRestart={actions.restartAgent} onResume={actions.resume} onPick={actions.pick} />
         <DraftBar session={session} />

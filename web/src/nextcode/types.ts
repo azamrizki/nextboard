@@ -13,6 +13,8 @@ export interface Tool {
   output?: string;
   /** The pictures its result gave, kept by the hub: GET /api/sessions/{id}/nextcode/images/{name}. */
   images?: string[];
+  /** When a sub-agent's card finished (its item's `at` is when it began). */
+  ended?: string;
   status: ToolStatus;
   clipped?: boolean;
 }
