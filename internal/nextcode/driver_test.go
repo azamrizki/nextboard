@@ -94,6 +94,9 @@ type rigOpts struct {
 	base   func(resume bool) []string
 	mode   string
 	env    []string
+	// memory: no history file (a sub-agent's chat); images: Config.Images
+	memory bool
+	images string
 }
 
 func newRig(t *testing.T, dir string, idle time.Duration) *rig {
@@ -151,7 +154,11 @@ func newRigWith(t *testing.T, dir string, idle time.Duration, o rigOpts) *rig {
 		return &Proc{Stdin: stdin, Stdout: pr, Done: done, Stderr: stderr.String,
 			Stop: func() { _ = stdin.Close(); _ = cmd.Process.Kill() }}, nil
 	}
-	d, err := New(Config{Engine: o.engine, HistoryPath: filepath.Join(dir, "chat.jsonl"), Start: start, IdleExit: idle,
+	history := filepath.Join(dir, "chat.jsonl")
+	if o.memory {
+		history = ""
+	}
+	d, err := New(Config{Engine: o.engine, HistoryPath: history, Images: o.images, Start: start, IdleExit: idle,
 		PermissionMode: o.mode, On: on})
 	if err != nil {
 		t.Fatal(err)

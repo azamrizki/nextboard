@@ -140,3 +140,31 @@ func TestCodexMCPResultImages(t *testing.T) {
 		t.Fatalf("%q %v %+v", text, failed, imgs)
 	}
 }
+
+// A sub-agent's chat is in memory only: its pictures go in the folder it is given, its
+// console's own, and with none given none are kept.
+func TestSubAgentImagesKeptWithTheConsole(t *testing.T) {
+	dir := t.TempDir()
+	imgDir := filepath.Join(dir, "console.images")
+	r := newRigWith(t, dir, 0, rigOpts{memory: true, images: imgDir})
+	_ = r.d.Send("image")
+	tool := r.until("tool done", func(f Frame) bool { return f.T == FrameItem && f.Item.Tool != nil && f.Item.Tool.Status == ToolDone }).Item.Tool
+	if len(tool.Images) != 2 {
+		t.Fatalf("tool %+v", tool)
+	}
+	for _, n := range tool.Images {
+		if _, err := os.Stat(filepath.Join(imgDir, n)); err != nil {
+			t.Fatalf("%s: %v", n, err)
+		}
+	}
+	r.turnEnded()
+
+	dir2 := t.TempDir()
+	r2 := newRigWith(t, dir2, 0, rigOpts{memory: true})
+	_ = r2.d.Send("image")
+	tool = r2.until("tool done", func(f Frame) bool { return f.T == FrameItem && f.Item.Tool != nil && f.Item.Tool.Status == ToolDone }).Item.Tool
+	if len(tool.Images) != 0 || tool.Output != "the page[image][image][image]" {
+		t.Fatalf("memory only, nowhere to keep them: %+v", tool)
+	}
+	r2.turnEnded()
+}

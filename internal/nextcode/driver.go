@@ -43,8 +43,12 @@ type Config struct {
 	// Engine is the agent's engine (EngineClaude, EngineCodex).
 	Engine string
 	// HistoryPath is the chat's file (JSON lines), kept across restarts. "" = memory only. The
-	// pictures tools return are kept beside it (ImagesDir); in memory only, none are.
+	// pictures tools return are kept beside it (ImagesDir), or in Images.
 	HistoryPath string
+	// Images is where the pictures tools return are kept, when not beside HistoryPath: a
+	// sub-agent's chat is in memory only, and its pictures go with its console's own, so the
+	// console's images route serves them. "" with no HistoryPath = none are kept.
+	Images string
 	// Start starts the CLI; resume: continue its conversation. argv turns the agent's own
 	// launch into the engine's command line.
 	Start func(resume bool, argv func(base []string) []string) (*Proc, error)
@@ -695,8 +699,8 @@ func (d *Driver) handle(gen int, eng engine, b []byte) {
 			it := d.items[i]
 			t := *it.Tool
 			t.Output = clipOutput(e.text)
-			if len(e.images) > 0 && d.cfg.HistoryPath != "" {
-				t.Images = saveImages(ImagesDir(d.cfg.HistoryPath), e.id, e.images)
+			if dir := d.imagesDir(); len(e.images) > 0 && dir != "" {
+				t.Images = saveImages(dir, e.id, e.images)
 			}
 			switch {
 			case d.denied[e.id]:
@@ -928,4 +932,15 @@ func clipOutput(s string) string {
 	}
 	head, tail := s[:maxOutput/2], s[len(s)-maxOutput/2:]
 	return strings.ToValidUTF8(head, "") + "\n…\n" + strings.ToValidUTF8(tail, "")
+}
+
+// imagesDir is where the chat keeps the pictures tools return; "" keeps none.
+func (d *Driver) imagesDir() string {
+	if d.cfg.Images != "" {
+		return d.cfg.Images
+	}
+	if d.cfg.HistoryPath != "" {
+		return ImagesDir(d.cfg.HistoryPath)
+	}
+	return ""
 }

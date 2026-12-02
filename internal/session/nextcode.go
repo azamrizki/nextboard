@@ -164,10 +164,11 @@ func (s *Session) chatStart(resume bool, line func([]string) []string) (*nextcod
 // SubAgent opens the driver of a sub-agent of this NextCode console (NextCode's multi-agent,
 // docs/API-agents.md §30): the console's CLI on its account, model, folder and context, in a
 // conversation of its own, in permission mode mode. token is what it reaches the hub's tools
-// with: the hub gives it none of its own sub-agents. Its chat is kept in memory only.
+// with: the hub gives it none of its own sub-agents. Its chat is kept in memory only; the
+// pictures its tools return are kept with the console's own, so its chat shows them too.
 func (s *Session) SubAgent(token, mode string) (*nextcode.Driver, error) {
 	s.mu.Lock()
-	a := s.ag
+	a, id := s.ag, s.spec.ID
 	s.mu.Unlock()
 	if a.Engine == "" {
 		return nil, ErrNotNextCode
@@ -175,7 +176,7 @@ func (s *Session) SubAgent(token, mode string) (*nextcode.Driver, error) {
 	start := func(resume bool, line func([]string) []string) (*nextcode.Proc, error) {
 		return s.startCLI(resume, line, token)
 	}
-	return nextcode.New(nextcode.Config{Engine: a.Engine, Start: start, PermissionMode: mode})
+	return nextcode.New(nextcode.Config{Engine: a.Engine, Start: start, PermissionMode: mode, Images: s.m.ChatImagesDir(id)})
 }
 
 // startCLI starts the console's CLI headless; with a sub-agent's token, a new conversation every
