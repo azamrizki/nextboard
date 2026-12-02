@@ -9,7 +9,8 @@ import (
 )
 
 // Every agent of a project launched with context is told where it keeps files on servers:
-// ~/.nextboard/<project id>/<kind>/, never /tmp; a console in no project is not.
+// ~/.nextboard-agents/<project id>/<kind>/ here, ~/.nextboard/<project id>/<kind>/ on a server,
+// never /tmp; a console in no project is not.
 func TestLaunchStorageRule(t *testing.T) {
 	h := newTestHub(t)
 	pid, _, dir := orchSetup(t, h)
@@ -22,7 +23,7 @@ func TestLaunchStorageRule(t *testing.T) {
 		return c.Prompt
 	}
 	p := prompt(pid)
-	for _, want := range []string{"~/.nextboard/" + pid + "/tmp/, never in /tmp", "~/.nextboard/" + pid + "/backups/", h.srv.st.Dir + " is NextBoard's own data folder"} {
+	for _, want := range []string{"~/.nextboard-agents/" + pid + "/", "~/.nextboard/" + pid + "/", "T=~/.nextboard-agents/" + pid + "/tmp;", h.srv.st.Dir + " is NextBoard's own data folder"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("the prompt lacks %q:\n%s", want, p)
 		}

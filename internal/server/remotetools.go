@@ -204,7 +204,7 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 			prompt.WriteString(rule + "\n")
 		}
 	}
-	// where it keeps files on servers: ~/.nextboard/<project id>/<kind>/, never /tmp
+	// where it keeps files: ~/.nextboard-agents/<project id>/<kind>/ here, ~/.nextboard/<project id>/<kind>/ on servers, never /tmp
 	if rule := agent.StorageRule(sp.ProjectID, s.st.Dir); rule != "" {
 		if prompt.Len() > 0 {
 			prompt.WriteString("\n")
@@ -301,7 +301,7 @@ func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchC
 			prompt.WriteString(rule + "\n")
 		}
 	}
-	// where it keeps files on servers, as every agent of the project does
+	// where it keeps files, here and on servers, as every agent of the project does
 	prompt.WriteString(agent.StorageRule(sp.ProjectID, s.st.Dir))
 	if !s.settings.View().Agents.CoAuthor {
 		prompt.WriteString(agent.NoCoAuthorRule + "\n")
