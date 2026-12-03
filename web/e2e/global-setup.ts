@@ -34,7 +34,8 @@ function fakeTools(root: string): string {
  */
 export function hubEnv(root: string): NodeJS.ProcessEnv {
   const home = join(root, 'home');
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), PATH: `${join(root, 'tools')}:${process.env.PATH ?? ''}` };
+  // NEXTBOARD_NO_TOOLS: a test hub never installs the code editor's tools with npm (edtools)
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), PATH: `${join(root, 'tools')}:${process.env.PATH ?? ''}`, NEXTBOARD_NO_TOOLS: '1' };
   delete env.NEXTBOARD_HOME;
   delete env.NEXTBOARD_INSTANCE;
   // never a real model: no key, provider address or agent session of the shell running the tests

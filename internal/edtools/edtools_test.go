@@ -1,0 +1,92 @@
+package edtools
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeNPM puts an npm in bin that "installs" a package by writing the command it brings,
+// or fails like npm without write access to its global folder.
+func fakeNPM(t *testing.T, bin, command string, eacces bool) {
+	t.Helper()
+	script := "#!/bin/sh\necho \"$@\" >> \"" + filepath.Join(bin, "npm.log") + "\"\n"
+	if eacces {
+		script += "echo 'npm error code EACCES' >&2; exit 243\n"
+	} else {
+		script += "printf '#!/bin/sh\\n' > \"" + filepath.Join(bin, command) + "\"; chmod +x \"" + filepath.Join(bin, command) + "\"\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setup(t *testing.T) (bin string) {
+	t.Helper()
+	old := Tools
+	t.Cleanup(func() { Tools = old })
+	Tools = []Tool{{Command: "nbtest-lsp", Package: "@nbtest/lsp", For: "a test"}}
+	bin = t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	return bin
+}
+
+func TestEnsureInstallsWhatIsMissing(t *testing.T) {
+	bin := setup(t)
+	fakeNPM(t, bin, "nbtest-lsp", false)
+	var out bytes.Buffer
+	r := Ensure(context.Background(), &out)
+	if len(r.Installed) != 1 || r.Installed[0] != "@nbtest/lsp" || len(r.Failed) != 0 {
+		t.Fatalf("%+v\n%s", r, out.String())
+	}
+	if log, _ := os.ReadFile(filepath.Join(bin, "npm.log")); !strings.Contains(string(log), "install -g --no-fund --no-audit @nbtest/lsp") {
+		t.Fatalf("npm %q", log)
+	}
+	// there now: nothing to do, npm not run again
+	r = Ensure(context.Background(), nil)
+	if len(r.Present) != 1 || len(r.Installed) != 0 {
+		t.Fatalf("second %+v", r)
+	}
+	if log, _ := os.ReadFile(filepath.Join(bin, "npm.log")); strings.Count(string(log), "install") != 1 {
+		t.Fatalf("npm ran again: %q", log)
+	}
+}
+
+func TestEnsureWithoutNpmOrWithoutAccess(t *testing.T) {
+	bin := setup(t)
+	var out bytes.Buffer
+	r := Ensure(context.Background(), &out)
+	if !r.NoNpm || len(r.Failed) != 1 || !strings.Contains(out.String(), "npm install -g @nbtest/lsp") {
+		t.Fatalf("no npm: %+v\n%s", r, out.String())
+	}
+	fakeNPM(t, bin, "nbtest-lsp", true)
+	out.Reset()
+	r = Ensure(context.Background(), &out)
+	if r.NoNpm || len(r.Failed) != 1 || !strings.Contains(out.String(), "without sudo") {
+		t.Fatalf("EACCES: %+v\n%s", r, out.String())
+	}
+}
+
+func TestEnsureOncePerVersion(t *testing.T) {
+	bin := setup(t)
+	fakeNPM(t, bin, "nbtest-lsp", false)
+	data := t.TempDir()
+	EnsureOnce(context.Background(), data, "0.26.0")
+	if _, err := os.Stat(filepath.Join(bin, "nbtest-lsp")); err != nil {
+		t.Fatal("not installed on the first start of a version")
+	}
+	// gone again: the same version does not try again, the next one does
+	_ = os.Remove(filepath.Join(bin, "nbtest-lsp"))
+	EnsureOnce(context.Background(), data, "0.26.0")
+	if _, err := os.Stat(filepath.Join(bin, "nbtest-lsp")); err == nil {
+		t.Fatal("tried again for the same version")
+	}
+	EnsureOnce(context.Background(), data, "0.27.0")
+	if _, err := os.Stat(filepath.Join(bin, "nbtest-lsp")); err != nil {
+		t.Fatal("not installed for a new version")
+	}
+}

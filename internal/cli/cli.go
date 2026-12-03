@@ -20,6 +20,7 @@ import (
 	"github.com/azamrizki/nextboard/internal/auth"
 	"github.com/azamrizki/nextboard/internal/config"
 	"github.com/azamrizki/nextboard/internal/connlog"
+	"github.com/azamrizki/nextboard/internal/edtools"
 	"github.com/azamrizki/nextboard/internal/instance"
 	"github.com/azamrizki/nextboard/internal/nextcode/native"
 	"github.com/azamrizki/nextboard/internal/nodedap"
@@ -46,6 +47,8 @@ Commands:
   instances        Every instance on this machine: state, address, version, service, data folder
   update           Download the latest stable release (or --version tag), then restart every
                    instance's service that runs this binary
+  tools            Install the code editor's tools that come with npm (Tailwind CSS's language
+                   server); install and update do it too, unless --no-tools
   browser-sandbox  Let NextBoard Chromium make its sandbox where Linux restricts it (run with sudo once)
   version          Print the version
 
@@ -91,6 +94,8 @@ func Main(args []string) int {
 		err = cmdPair(rest)
 	case "update":
 		err = cmdUpdate(rest)
+	case "tools":
+		err = cmdTools(rest)
 	case "instances":
 		err = cmdInstances(rest)
 	case "browser-sandbox":
@@ -158,6 +163,17 @@ func cmdServe(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// the code editor's tools, once per version: after an update from the web too. A minute in,
+	// so an install or update from the command line (which sees to them itself) goes first.
+	if !*dev && os.Getenv("NEXTBOARD_NO_TOOLS") == "" {
+		go func() {
+			select {
+			case <-time.After(time.Minute):
+				edtools.EnsureOnce(ctx, inst.DataDir, version.Version)
+			case <-ctx.Done():
+			}
+		}()
+	}
 	return srv.Run(ctx, opts)
 }
 

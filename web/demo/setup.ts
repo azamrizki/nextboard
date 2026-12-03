@@ -286,6 +286,8 @@ export default async function globalSetup() {
 
   const env: Record<string, string> = {
     HOME: home,
+    // the demo hub never installs the code editor's tools with npm
+    NEXTBOARD_NO_TOOLS: '1',
     USER: 'demo',
     LOGNAME: 'demo',
     PATH: `${tools}:/usr/local/bin:/usr/bin:/bin`,

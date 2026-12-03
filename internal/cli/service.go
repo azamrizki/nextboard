@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/azamrizki/nextboard/internal/auth"
 	"github.com/azamrizki/nextboard/internal/config"
+	"github.com/azamrizki/nextboard/internal/edtools"
 	"github.com/azamrizki/nextboard/internal/instance"
 	"github.com/azamrizki/nextboard/internal/machine"
 	"github.com/azamrizki/nextboard/internal/server"
@@ -56,6 +58,7 @@ func cmdInstall(args []string) error {
 	listen := fs.String("listen", "", "listen address, default 127.0.0.1:12312, or the next free block for another instance (saved in config.json)")
 	publicURL := fs.String("public-url", "", "public HTTPS URL in nginx, e.g. https://board.example.com (saved in config.json)")
 	noStart := fs.Bool("no-start", false, "install without starting the service")
+	noTools := fs.Bool("no-tools", false, "do not install the code editor's tools (npm install -g @tailwindcss/language-server)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -73,6 +76,10 @@ func cmdInstall(args []string) error {
 	bin, err := selfBin()
 	if err != nil {
 		return err
+	}
+	// before the hub starts, so it finds them there
+	if !*noTools {
+		edtools.Ensure(context.Background(), os.Stdout)
 	}
 	if inst.Name != instance.Default && !inst.Exists {
 		return installNew(inst, bin, *listen, *statusListen, public, *noStart)

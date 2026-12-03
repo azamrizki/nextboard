@@ -4,6 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/azamrizki/nextboard/main/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --system        # pasang ke /usr/local/bin
 #   curl -fsSL …/install.sh | sh -s -- --instance=work # another instance, ~/.nextboard-work
+#   curl -fsSL …/install.sh | sh -s -- --no-tools      # tanpa npm install -g @tailwindcss/language-server
 #
 # Env: NEXTBOARD_REPO (owner/nama), NEXTBOARD_VERSION (mis. v0.2.0, default latest).
 set -eu
@@ -13,12 +14,14 @@ VERSION="${NEXTBOARD_VERSION:-latest}"
 PREFIX="$HOME/.local/bin"
 SYSTEM=0
 SERVICE=1
+TOOLS=1
 INSTANCE=""
 
 for arg in "$@"; do
   case "$arg" in
     --system) SYSTEM=1; PREFIX=/usr/local/bin ;;
     --no-service) SERVICE=0 ;;
+    --no-tools) TOOLS=0 ;;
     --repo=*) REPO="${arg#--repo=}" ;;
     --version=*) VERSION="${arg#--version=}" ;;
     --instance=*) INSTANCE="${arg#--instance=}" ;;
@@ -78,13 +81,20 @@ case ":$PATH:" in
   *) echo "Catatan: tambahkan $PREFIX ke PATH (mis. di ~/.profile)." ;;
 esac
 
+# Tool code editor yang datang lewat npm (language server Tailwind CSS): `install` memasangnya
+# sendiri; tanpa service, `tools` yang memasangnya. Tanpa sudo, dan gagal pun install tetap lanjut.
+NOTOOLS=""
+[ "$TOOLS" = 1 ] || NOTOOLS="--no-tools"
+
 if [ "$SERVICE" = 1 ]; then
   # Service berjalan sebagai user ini (bukan root), walau binary di /usr/local/bin.
   # `install` also restarts the other instances whose service runs this binary, when they
   # still run the build it replaced.
   if [ -n "$INSTANCE" ]; then
-    "$PREFIX/nextboard" install --instance "$INSTANCE"
+    "$PREFIX/nextboard" install --instance "$INSTANCE" $NOTOOLS
   else
-    "$PREFIX/nextboard" install
+    "$PREFIX/nextboard" install $NOTOOLS
   fi
+elif [ "$TOOLS" = 1 ]; then
+  "$PREFIX/nextboard" tools || echo "Catatan: tool code editor belum terpasang; jalankan nanti: nextboard tools"
 fi

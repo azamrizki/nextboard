@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azamrizki/nextboard/internal/edtools"
 	"github.com/azamrizki/nextboard/internal/instance"
 	"github.com/azamrizki/nextboard/internal/update"
 	"github.com/azamrizki/nextboard/internal/version"
@@ -21,6 +22,7 @@ func cmdUpdate(args []string) error {
 	repo := fs.String("repo", version.Repo, "GitHub repo owner/name")
 	force := fs.Bool("force", false, "reinstall even if the version is the same, or older")
 	tag := fs.String("version", "", "install this release, such as a beta (v0.4.0-beta.1), instead of the latest stable one")
+	noTools := fs.Bool("no-tools", false, "do not install the code editor's tools (npm install -g @tailwindcss/language-server)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,6 +87,10 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 	fmt.Printf("Updated %s → %s (the previous binary is kept as %s)\n", version.Version, rel.TagName, update.OldPath(self))
+	// before the restarts, so the hubs find them there
+	if !*noTools {
+		edtools.Ensure(ctx, os.Stdout)
+	}
 	for _, in := range restart {
 		if err := update.RestartService(in.Name); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: restarting %s (%s) failed: %v\n", in.Name, in.Service.Name, err)
@@ -108,4 +114,21 @@ func describeInstances(ins []instance.Instance) string {
 		parts[i] = in.Name + " (" + in.Listen + ")"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// cmdTools installs the code editor's tools that come with npm (edtools.Tools), as install and
+// update do: what is there stays as it is.
+func cmdTools(args []string) error {
+	fs, _ := newFlags("tools")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	r := edtools.Ensure(context.Background(), os.Stdout)
+	if len(r.Failed) > 0 {
+		return fmt.Errorf("not installed: %s", strings.Join(r.Failed, ", "))
+	}
+	if len(r.Installed) == 0 {
+		fmt.Println("Every tool is there:", strings.Join(r.Present, ", "))
+	}
+	return nil
 }
