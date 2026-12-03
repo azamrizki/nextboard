@@ -3,6 +3,7 @@
 // from the design tokens; the language of a model comes from its file name.
 
 import * as monaco from 'monaco-editor';
+import { allowJsoncComments, JSONC_NAMES } from './jsoncFiles';
 import { addTailwindAtRules } from './tailwindCss';
 import { currentAppTheme, onThemeChange } from '../../lib/theme';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
@@ -147,6 +148,8 @@ export function setupMonaco() {
   }
   // Tailwind CSS's @theme, @utility, @apply… are known to the CSS service, not "unknown at rules"
   addTailwindAtRules(monaco);
+  // tsconfig.json and the other JSONC files may have comments and trailing commas
+  allowJsoncComments(monaco);
 }
 
 /** Hand TypeScript and JavaScript to a language server: the built-in service steps aside. */
@@ -185,6 +188,8 @@ const BY_NAME: Record<string, string> = {
   '.npmrc': 'ini',
   'go.mod': 'plaintext',
   'go.sum': 'plaintext',
+  // JSON with comments without a .json extension (jsoncFiles.ts)
+  ...Object.fromEntries(JSONC_NAMES.map((n) => [n, 'json'])),
 };
 const BY_EXT: Record<string, string> = {
   vue: 'html',
