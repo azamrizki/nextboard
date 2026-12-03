@@ -363,8 +363,24 @@ export class Workspace implements ViewApi, PartView {
   /** Keys of the open folders. */
   expanded = new Set<FileKey>();
   truncated = new Set<FileKey>();
-  /** The key of the selected row. */
+  /** The key of the selected row (the one the keys move from, among the chosen). */
   selected: FileKey | null = null;
+  /** Rows chosen together (Ctrl/Shift+click); empty: just `selected`. */
+  chosen = new Set<FileKey>();
+  /** Where a Shift+click or Shift+arrow range starts. */
+  anchor: FileKey | null = null;
+
+  /** The rows chosen, or the selected one. */
+  chosenKeys(): FileKey[] {
+    return this.chosen.size ? [...this.chosen] : this.selected ? [this.selected] : [];
+  }
+
+  /** One row, chosen alone: the anchor of a later range. */
+  chooseOnly(k: FileKey | null) {
+    this.chosen.clear();
+    this.selected = k;
+    this.anchor = k;
+  }
   input: TreeInput | null = null;
 
   bookmarks: { path: string; line: number }[] = [];
@@ -2163,19 +2179,22 @@ export class Workspace implements ViewApi, PartView {
     }
   }
 
-  /** Rename or move on one machine, keeping open tabs (in every card) and unsaved edits on the new path. */
-  async moveTo(from: FileKey, to: FileKey) {
+  /**
+   * Rename or move on one machine, keeping open tabs (in every card) and unsaved edits on the new
+   * path. The key it got, or null when it did not move.
+   */
+  async moveTo(from: FileKey, to: FileKey): Promise<FileKey | null> {
     const a = this.toKey(from);
     const b = this.toKey(to);
-    if (!a || !b || isRootKey(a) || isRootKey(b) || this.refusePartFolder(a)) return;
+    if (!a || !b || isRootKey(a) || isRootKey(b) || this.refusePartFolder(a)) return null;
     const src = splitKey(a);
     const dst = splitKey(b);
     if (src.machineId !== dst.machineId) {
       toast.error('Files can only be moved on the machine they are on.');
-      return;
+      return null;
     }
     const st = await this.run((c) => fsApi.rename(src.machineId, src.abs, dst.abs, c));
-    if (!st) return;
+    if (!st) return null;
     const moved = fileKey(src.machineId, st.path);
     await docStore.remap(a, moved);
     this.debug.fileRenamed(a, moved);
@@ -2188,16 +2207,39 @@ export class Workspace implements ViewApi, PartView {
       void this.loadDir(moved);
     }
     if (this.selected === a) this.selected = moved;
+    if (this.chosen.delete(a)) this.chosen.add(moved);
     this.filesTouched(a, moved);
     this.changed();
+    return moved;
   }
 
-  async trash(path: FileKey) {
+  /**
+   * Several rows into one folder, one after the other: what moved, from where to where (for an
+   * Undo). One that cannot move (its name is taken there) says so and the rest go on.
+   */
+  async moveMany(froms: FileKey[], dir: FileKey): Promise<{ from: FileKey; to: FileKey }[]> {
+    const done: { from: FileKey; to: FileKey }[] = [];
+    for (const from of froms) {
+      const to = await this.moveTo(from, joinKey(dir, nameOf(from)));
+      if (to) done.push({ from, to });
+    }
+    return done;
+  }
+
+  /** Several rows to the trash, one after the other, with one note at the end. */
+  async trashMany(paths: FileKey[]) {
+    let n = 0;
+    for (const p of paths) if (await this.trash(p, true)) n++;
+    this.chosen.clear();
+    if (n) toast.success(`${n} ${n === 1 ? 'item' : 'items'} moved to the project’s trash folder.`);
+  }
+
+  async trash(path: FileKey, quiet = false): Promise<boolean> {
     const k = this.toKey(path);
-    if (!k || this.refusePartFolder(k)) return;
+    if (!k || this.refusePartFolder(k)) return false;
     const { machineId, abs } = splitKey(k);
     const r = await this.run((c) => fsApi.trash(machineId, abs, this.partFor(k).ref, c));
-    if (!r) return;
+    if (!r) return false;
     // a locked tab stays, with its edits, showing its file as deleted on disk (Save it again)
     const kept = new Set(this.groups.flatMap((g) => g.tabs.flatMap((t) => (t.locked && t.path && keyUnder(t.path, k) ? [t.path] : []))));
     for (const g of [...this.groups]) {
@@ -2214,7 +2256,8 @@ export class Workspace implements ViewApi, PartView {
     if (parent) void this.loadDir(parent);
     this.filesTouched(k);
     const to = cleanAbs(r.trashedTo);
-    toast.success(`Moved to ${to ? this.relLabel(fileKey(machineId, to)) : r.trashedTo}.`);
+    if (!quiet) toast.success(`Moved to ${to ? this.relLabel(fileKey(machineId, to)) : r.trashedTo}.`);
+    return true;
   }
 
   /** Show what was just added to a folder: selected, with the folder open. */
@@ -2232,6 +2275,24 @@ export class Workspace implements ViewApi, PartView {
 
   /** Paste what Copy or Cut in a tree put aside into this folder. Nothing gets replaced. */
   async pasteClip(dir: FileKey) {
+    const clip = fileClip.get();
+    if (!clip) return;
+    // several put aside: each in turn, the clip kept until the last
+    const more = clip.paths && clip.paths.length > 1 ? clip.paths : null;
+    if (more) {
+      for (const path of more) {
+        fileClip.set({ machineId: clip.machineId, path, cut: clip.cut });
+        await this.pasteOne(dir);
+      }
+      if (!clip.cut) fileClip.set(clip);
+      else fileClip.set(null);
+      return;
+    }
+    await this.pasteOne(dir);
+  }
+
+  /** Paste the one path the clip holds. */
+  private async pasteOne(dir: FileKey) {
     const clip = fileClip.get();
     const d = this.toKey(dir);
     if (!clip || !d || (isRootKey(d) && this.refusePartFolder(d))) return;

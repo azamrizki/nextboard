@@ -5,6 +5,8 @@ export interface FileClip {
   machineId: string;
   path: string;
   cut: boolean;
+  /** Several put aside together (path is the first): pasted in turn. */
+  paths?: string[];
 }
 
 let clip: FileClip | null = null;

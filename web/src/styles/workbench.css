@@ -3697,3 +3697,38 @@
   color: var(--text);
 }
 
+
+/* several rows chosen (Ctrl/Shift+click): the one the keys move from is outlined */
+.wb:not(.is-phone) .wb-tree:focus-within .wb-row.is-selected:not(.is-focus) {
+  box-shadow: none;
+}
+.wb-tree:focus-within .wb-row.is-focus {
+  box-shadow: inset 0 0 0 1px var(--c-primary-300);
+}
+/* what a drag of several rows carries */
+.wb-drag-ghost {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--c-primary);
+  color: var(--text-on-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+/* the names of several rows in a dialog */
+.wb-namelist {
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.wb-namelist li + li {
+  margin-top: 2px;
+}
+.wb-namelist-more {
+  color: var(--text-3);
+}

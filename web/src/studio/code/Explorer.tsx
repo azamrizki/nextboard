@@ -8,6 +8,7 @@ import { clipboardFiles } from '../../board/files';
 import { dragHasFiles, droppedFiles } from '../../lib/fileDrop';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Checkbox } from '../../components/form';
 import { Icon } from '../../components/Icon';
 import { ContextMenu, type MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
@@ -17,6 +18,7 @@ import { fileClip, type FileClip } from './fileClip';
 import { iconSrc, useIconTheme } from './iconTheme';
 import { isPartRoot } from './partGroups';
 import { asFileKey, cleanAbs, fileKey, isRootKey, joinKey, keyUnder, LOCAL_MACHINE, parentKey, splitKey, type FileKey } from './paths';
+import { DRAG_PATH, DRAG_PATHS, movable, rangeOf, readDragPaths, topLevel } from './treeSelect';
 import { useWs } from './useWs';
 import { extOf, nameOf, type ViewTreeEntry, type Workspace } from './workspace';
 
@@ -149,15 +151,38 @@ function InlineInput({ ws, placeholder }: { ws: Workspace; placeholder: string }
   );
 }
 
+/** Dragging in the tree moves without asking once the owner said so (kept in this browser). */
+const NO_ASK_MOVE = 'nb.wb.dragMoveNoAsk';
+
+/** The names of several rows, for a dialog: the first few and how many more. */
+function NameList({ keys }: { keys: FileKey[] }) {
+  const shown = keys.slice(0, 6);
+  return (
+    <ul className="wb-namelist">
+      {shown.map((k) => (
+        <li key={k} className="mono truncate">
+          {nameOf(k)}
+        </li>
+      ))}
+      {keys.length > shown.length && <li className="wb-namelist-more">and {keys.length - shown.length} more</li>}
+    </ul>
+  );
+}
+
 export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Props) {
   useWs(ws);
   const machines = useMachines();
   const [menu, setMenu] = useState<{ x: number; y: number; path: FileKey; entry: ViewTreeEntry | null } | null>(null);
-  const [trash, setTrash] = useState<FileKey | null>(null);
+  const [trash, setTrash] = useState<FileKey[] | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  /** A drag about to move rows, waiting for Move (unless the owner said not to ask). */
+  const [moving, setMoving] = useState<{ sources: FileKey[]; dir: FileKey } | null>(null);
+  const [noAsk, setNoAsk] = useState(false);
+  /** A folder the drag rests on opens after a moment. */
+  const hoverOpen = useRef<{ path: string; timer: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const clip = useSyncExternalStore(fileClip.subscribe, fileClip.get);
-  const clipped = clip ? clipKey(clip) : null;
+  const clipped = useMemo(() => (clip ? (clip.paths ?? [clip.path]).flatMap((p) => clipKey({ ...clip, path: p }) ?? []) : []), [clip]);
   const multi = ws.paths.multi;
   const machineName = (id: string) => (id === LOCAL_MACHINE || !id ? 'This PC' : (machines.find((m) => m.id === id)?.name ?? id));
 
@@ -199,8 +224,15 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
   }, [ws, ws.version]);
 
   useEffect(() => {
-    if (ws.selected) listRef.current?.querySelector('.wb-row.is-selected')?.scrollIntoView({ block: 'nearest' });
+    if (ws.selected) listRef.current?.querySelector('.wb-row.is-focus')?.scrollIntoView({ block: 'nearest' });
   }, [ws.revealTick, ws.selected]);
+
+  /** The rows the tree shows, in order: what a range or Ctrl+A takes. */
+  const shownKeys = () => rows.flatMap((r) => (r.kind === 'entry' ? [r.path] : []));
+  /** A part's own folder (a Root card's top row) stays where it is. */
+  const fixed = (k: FileKey) => isRootKey(k) || isPartRoot(ws.paths, k) || !ws.paths.mountOf(k);
+  /** What cut, copy, trash and a drag act on: the chosen rows, a folder with what it holds. */
+  const acting = () => topLevel(ws.chosenKeys()).filter((k) => !fixed(k));
 
   /** New items land in the selected folder, or next to the selected file (in a Root card, nothing lands at the root itself). */
   const targetDir = (): FileKey => {
@@ -211,11 +243,17 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
 
   const failed = (err: unknown) => toast.error(err instanceof Error ? err.message : String(err));
 
-  /** The tree's path also goes on the clipboard: pasted into a console or an order, it says which file. */
-  const putAside = (path: FileKey, cut: boolean) => {
-    const { machineId, abs } = splitKey(path);
-    fileClip.set({ machineId, path: abs, cut });
-    void navigator.clipboard?.writeText(abs).catch(() => undefined);
+  /** The tree's paths also go on the clipboard: pasted into a console or an order, they say which files. */
+  const putAside = (paths: FileKey[], cut: boolean) => {
+    if (!paths.length) return;
+    const parts = paths.map((p) => splitKey(p));
+    if (parts.some((p) => p.machineId !== parts[0].machineId)) {
+      toast.error('Files can only be put aside together from one machine.');
+      return;
+    }
+    const abs = parts.map((p) => p.abs);
+    fileClip.set({ machineId: parts[0].machineId, path: abs[0], cut, ...(abs.length > 1 ? { paths: abs } : {}) });
+    void navigator.clipboard?.writeText(abs.join('\n')).catch(() => undefined);
   };
 
   /** From the menu the browser only hands over pictures, and only on https. */
@@ -239,16 +277,19 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
   // selection, not the focus. The inline rename box has the focus when it is its own paste.
   const target = useRef(targetDir);
   target.current = targetDir;
+  const actingRef = useRef(acting);
+  actingRef.current = acting;
+  const putAsideRef = useRef(putAside);
+  putAsideRef.current = putAside;
   useEffect(() => {
     const focused = () => document.activeElement === listRef.current;
     const onCopy = (e: ClipboardEvent) => {
-      const sel = ws.selected ? asFileKey(ws.selected) : null;
       // a part's own folder stays where it is
-      if (!focused() || !sel || isPartRoot(ws.paths, sel) || !ws.paths.mountOf(sel)) return;
+      const keys = actingRef.current();
+      if (!focused() || !keys.length) return;
       e.preventDefault();
-      const { machineId, abs } = splitKey(sel);
-      e.clipboardData?.setData('text/plain', abs);
-      fileClip.set({ machineId, path: abs, cut: e.type === 'cut' });
+      e.clipboardData?.setData('text/plain', keys.map((k) => splitKey(k).abs).join('\n'));
+      putAsideRef.current(keys, e.type === 'cut');
     };
     const onPaste = (e: ClipboardEvent) => {
       if (!focused()) return;
@@ -276,17 +317,85 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
   useEffect(() => {
     const last = lastClip.current;
     lastClip.current = clip;
-    const from = last?.cut && !clip ? clipKey(last) : null;
-    const dir = from ? parentKey(from) : null;
-    if (dir && ws.items.has(dir)) void ws.loadDir(dir);
+    const froms = last?.cut && !clip ? (last.paths ?? [last.path]).flatMap((p) => clipKey({ ...last, path: p }) ?? []) : [];
+    for (const dir of new Set(froms.map((f) => parentKey(f)))) if (dir && ws.items.has(dir)) void ws.loadDir(dir);
   }, [clip, ws]);
 
   const openEntry = (r: Row, pin: boolean) => {
     if (!r.entry) return;
-    ws.selected = r.path;
+    ws.chooseOnly(r.path);
     if (r.entry.dir) ws.toggleDir(r.path);
     // a preview leaves the keys with the tree, as in VS Code: Ctrl+C after a click means the file
     else ws.open(r.path, { pin, keepFocus: !pin });
+  };
+
+  /** A click with Ctrl (⌘) adds or takes out a row, with Shift takes the rows from the anchor; neither opens it. */
+  const clickRow = (r: Row, ev: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
+    if (ev.shiftKey) {
+      const range = rangeOf(shownKeys(), ws.anchor ?? ws.selected, r.path);
+      if (!(ev.ctrlKey || ev.metaKey)) ws.chosen.clear();
+      for (const k of range) ws.chosen.add(k);
+      ws.selected = r.path;
+      ws.changed();
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey) {
+      if (!ws.chosen.size && ws.selected) ws.chosen.add(ws.selected);
+      if (ws.chosen.has(r.path)) ws.chosen.delete(r.path);
+      else ws.chosen.add(r.path);
+      ws.selected = r.path;
+      ws.anchor = r.path;
+      if (ws.chosen.size === 1) ws.chosen.clear();
+      ws.changed();
+      return;
+    }
+    openEntry(r, false);
+  };
+
+  /** What several chosen rows can do together. */
+  const manyItems = (keys: FileKey[]): MenuEntry[] => {
+    const act = topLevel(keys).filter((k) => !fixed(k));
+    const n = keys.length;
+    return [
+      { label: 'Cut', icon: 'scissors', shortcut: 'Ctrl+X', disabled: !act.length, onSelect: () => putAside(act, true) },
+      { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', disabled: !act.length, onSelect: () => putAside(act, false) },
+      'sep',
+      { label: 'Copy Paths', icon: 'link', onSelect: () => void navigator.clipboard?.writeText(keys.map((k) => splitKey(k).abs).join('\n')).then(() => toast.success(`${n} paths copied.`)) },
+      { label: 'Copy Relative Paths', icon: 'link', onSelect: () => void navigator.clipboard?.writeText(keys.map((k) => ws.relLabel(k)).join('\n')).then(() => toast.success(`${n} paths copied.`)) },
+      'sep',
+      { label: `Move ${act.length} to Trash…`, icon: 'trash', danger: true, shortcut: 'Del', disabled: !act.length, onSelect: () => setTrash(act) },
+    ];
+  };
+
+  /** Move the dragged rows into dir: asked first unless the owner said not to, then an Undo. */
+  const askMove = (sources: FileKey[], dir: FileKey) => {
+    const go = movable(sources, dir, fixed);
+    if (!go.length) return;
+    if (isRootKey(dir)) {
+      toast.info(ROOT_FIRST);
+      return;
+    }
+    if (localStorage.getItem(NO_ASK_MOVE) === '1') void doMove(go, dir);
+    else {
+      setNoAsk(false);
+      setMoving({ sources: go, dir });
+    }
+  };
+  const doMove = async (sources: FileKey[], dir: FileKey) => {
+    const done = await ws.moveMany(sources, dir);
+    if (!done.length) return;
+    const what = done.length === 1 ? nameOf(done[0].from) : `${done.length} items`;
+    toast.notify('success', `Moved ${what}`, `Into ${ws.relLabel(dir) || nameOf(dir)}.`, {
+      label: 'Undo',
+      onClick: () => {
+        void (async () => {
+          for (const m of [...done].reverse()) {
+            const back = parentKey(m.from);
+            if (back) await ws.moveTo(m.to, joinKey(back, nameOf(m.from)));
+          }
+        })().catch(failed);
+      },
+    });
   };
 
   const items = (path: FileKey, e: ViewTreeEntry | null): MenuEntry[] => {
@@ -323,8 +432,8 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
     );
     if (e && !own) {
       list.push(
-        { label: 'Cut', icon: 'scissors', shortcut: 'Ctrl+X', onSelect: () => putAside(path, true) },
-        { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', onSelect: () => putAside(path, false) },
+        { label: 'Cut', icon: 'scissors', shortcut: 'Ctrl+X', onSelect: () => putAside([path], true) },
+        { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', onSelect: () => putAside([path], false) },
       );
     }
     list.push({ label: 'Paste', icon: 'clipboard', shortcut: 'Ctrl+V', disabled: atRoot, onSelect: () => void pasteFromMenu(dir).catch(failed) });
@@ -344,7 +453,7 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
         list.push(
           'sep',
           { label: 'Rename…', icon: 'pencil', shortcut: 'F2', onSelect: () => ws.startInput('rename', parentKey(path) ?? ws.rootKey, path) },
-          { label: 'Move to Trash…', icon: 'trash', danger: true, shortcut: 'Del', onSelect: () => setTrash(path) },
+          { label: 'Move to Trash…', icon: 'trash', danger: true, shortcut: 'Del', onSelect: () => setTrash([path]) },
         );
       }
     }
@@ -356,18 +465,29 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
     if (!visible.length) return;
     const i = visible.findIndex((r) => r.path === ws.selected);
     const cur = visible[i];
-    const select = (r: Row | undefined) => {
+    // Shift with an arrow takes the rows from the anchor; without it, one row
+    const select = (r: Row | undefined, extend = false) => {
       if (!r) return;
-      ws.selected = r.path;
+      if (extend) {
+        ws.chosen = new Set(rangeOf(visible.map((v) => v.path), ws.anchor ?? ws.selected, r.path));
+        ws.selected = r.path;
+      } else ws.chooseOnly(r.path);
       ws.revealTick++;
       ws.changed();
     };
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      ws.chosen = new Set(visible.map((v) => v.path));
+      if (!ws.selected) ws.selected = visible[0].path;
+      ws.changed();
+      e.preventDefault();
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown':
-        select(visible[Math.min(i + 1, visible.length - 1)]);
+        select(visible[Math.min(i + 1, visible.length - 1)], e.shiftKey);
         break;
       case 'ArrowUp':
-        select(visible[Math.max(i - 1, 0)]);
+        select(visible[Math.max(i - 1, 0)], e.shiftKey);
         break;
       case 'Home':
         select(visible[0]);
@@ -394,10 +514,18 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
       case 'F2':
         if (cur && !isPartRoot(ws.paths, cur.path)) ws.startInput('rename', parentKey(cur.path) ?? ws.rootKey, cur.path);
         break;
-      case 'Delete':
-        if (cur && !isPartRoot(ws.paths, cur.path)) setTrash(cur.path);
+      case 'Delete': {
+        const act = acting();
+        if (act.length) setTrash(act);
         break;
+      }
       case 'Escape':
+        // several chosen: back to one; else a cut is dropped
+        if (ws.chosen.size) {
+          ws.chosen.clear();
+          ws.changed();
+          break;
+        }
         if (!clip?.cut) return;
         fileClip.set(null);
         break;
@@ -436,13 +564,11 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
       void ws.pasteFiles(dir, files).catch((err) => toast.error(err instanceof Error ? err.message : String(err)));
       return;
     }
-    const from = asFileKey(e.dataTransfer.getData('application/x-nextboard-path'));
-    if (!from || isRootKey(from) || isPartRoot(ws.paths, from) || parentKey(from) === dir || keyUnder(dir, from)) return;
-    if (isRootKey(dir)) {
-      toast.info(ROOT_FIRST);
-      return;
-    }
-    void ws.moveTo(from, joinKey(dir, nameOf(from))).catch((err) => toast.error(err instanceof Error ? err.message : String(err)));
+    askMove(readDragPaths(e.dataTransfer, asFileKey), dir);
+  };
+  const stopHoverOpen = () => {
+    if (hoverOpen.current) window.clearTimeout(hoverOpen.current.timer);
+    hoverOpen.current = null;
   };
   const atRoot = isRootKey(targetDir());
   const partHere = !multi && ws.viewKey !== ws.projectId ? ws.parts[0] : null;
@@ -493,7 +619,11 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
         onDragLeave={(e) => {
           if (e.target === e.currentTarget) setDropOn(null);
         }}
-        onDrop={(e) => dropTo(ws.rootKey, e)}
+        onDragEnd={stopHoverOpen}
+        onDrop={(e) => {
+          stopHoverOpen();
+          dropTo(ws.rootKey, e);
+        }}
       >
         {rows.map((r) => {
           const style = { '--depth': r.depth } as CSSProperties;
@@ -520,8 +650,9 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
           const mark = e.dir ? undefined : part?.gitMark(r.path);
           const dirTone = e.dir ? part?.gitDirTone(r.path) : undefined;
           const dim = !!part?.ignored.has(r.path) || e.hidden;
-          const selected = ws.selected === r.path;
-          const cut = clip?.cut && !!clipped && keyUnder(r.path, clipped);
+          const focus = ws.selected === r.path;
+          const selected = ws.chosen.size ? ws.chosen.has(r.path) : focus;
+          const cut = !!clip?.cut && clipped.some((c) => keyUnder(r.path, c));
           const review = e.dir ? undefined : part?.reviewMark(r.path);
           // a Root card's part row: its machine and folder
           const top = e.part ? part : null;
@@ -533,27 +664,54 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
               aria-level={r.depth + 1}
               aria-expanded={e.dir ? open : undefined}
               aria-selected={selected}
-              className={`wb-row ${top ? 'is-part' : ''} ${selected ? 'is-selected' : ''} ${dim ? 'is-dim' : ''} ${cut ? 'is-cut' : ''} ${mark ? `git-${mark.tone}` : ''} ${dirTone ? `git-${dirTone}` : ''} ${dropOn === r.path ? 'is-drop' : ''}`}
+              className={`wb-row ${top ? 'is-part' : ''} ${selected ? 'is-selected' : ''} ${focus ? 'is-focus' : ''} ${dim ? 'is-dim' : ''} ${cut ? 'is-cut' : ''} ${mark ? `git-${mark.tone}` : ''} ${dirTone ? `git-${dirTone}` : ''} ${dropOn === r.path ? 'is-drop' : ''}`}
               style={style}
               title={top ? `${top.name}: ${top.root} on ${machineName(top.machineId)}` : ws.label(r.path)}
               draggable={!top}
               onDragStart={(ev) => {
-                ev.dataTransfer.setData('application/x-nextboard-path', r.path);
+                // a chosen row takes the chosen with it; another row goes alone (and is chosen)
+                if (!(ws.chosen.size && ws.chosen.has(r.path))) {
+                  ws.chooseOnly(r.path);
+                  ws.changed();
+                }
+                const keys = acting();
+                ev.dataTransfer.setData(DRAG_PATHS, JSON.stringify(keys));
+                ev.dataTransfer.setData(DRAG_PATH, keys[0] ?? r.path);
                 ev.dataTransfer.effectAllowed = 'move';
+                if (keys.length > 1) {
+                  const ghost = document.createElement('div');
+                  ghost.className = 'wb-drag-ghost';
+                  ghost.textContent = `${keys.length} items`;
+                  document.body.appendChild(ghost);
+                  ev.dataTransfer.setDragImage(ghost, 12, 12);
+                  window.setTimeout(() => ghost.remove(), 0);
+                }
               }}
               onDragOver={(ev) => {
-                if (!e.dir) return;
+                // a file row stands for its folder: dropping on it moves next to it
+                const dir = e.dir ? r.path : (parentKey(r.path) ?? ws.rootKey);
+                if (isRootKey(dir) && multi) return;
                 ev.preventDefault();
                 ev.stopPropagation();
-                setDropOn(r.path);
+                setDropOn(dir);
+                // a closed folder the drag rests on opens
+                if (e.dir && !open && hoverOpen.current?.path !== r.path) {
+                  stopHoverOpen();
+                  hoverOpen.current = { path: r.path, timer: window.setTimeout(() => ws.toggleDir(r.path, true), 700) };
+                }
               }}
-              onDrop={(ev) => dropTo(e.dir ? r.path : (parentKey(r.path) ?? ws.rootKey), ev)}
-              onClick={() => openEntry(r, false)}
+              onDrop={(ev) => {
+                stopHoverOpen();
+                dropTo(e.dir ? r.path : (parentKey(r.path) ?? ws.rootKey), ev);
+              }}
+              onClick={(ev) => clickRow(r, ev)}
               onDoubleClick={() => !e.dir && ws.open(r.path, { pin: true })}
               onContextMenu={(ev) => {
                 ev.preventDefault();
                 ev.stopPropagation();
-                ws.selected = r.path;
+                // on one of several chosen: their menu; else this row alone
+                if (!(ws.chosen.size > 1 && ws.chosen.has(r.path))) ws.chooseOnly(r.path);
+                else ws.selected = r.path;
                 ws.changed();
                 setMenu({ x: ev.clientX, y: ev.clientY, path: r.path, entry: e });
               }}
@@ -581,16 +739,45 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
           );
         })}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} label="File actions" items={items(menu.path, menu.entry)} onClose={() => setMenu(null)} />}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label="File actions"
+          items={ws.chosen.size > 1 && ws.chosen.has(menu.path) ? manyItems([...ws.chosen]) : items(menu.path, menu.entry)}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {trash && (
         <ConfirmDialog
-          title={`Move ${nameOf(trash)} to the trash?`}
+          title={trash.length === 1 ? `Move ${nameOf(trash[0])} to the trash?` : `Move ${trash.length} items to the trash?`}
           confirmLabel="Move to trash"
           danger
           onClose={() => setTrash(null)}
-          onConfirm={() => ws.trash(trash)}
+          onConfirm={async () => {
+            if (trash.length === 1) await ws.trash(trash[0]);
+            else await ws.trashMany(trash);
+          }}
         >
-          <p>It moves to the project’s trash folder (.git/nextboard-trash or .nextboard-trash), so you can bring it back by hand.</p>
+          {trash.length > 1 && <NameList keys={trash} />}
+          <p>{trash.length === 1 ? 'It moves' : 'They move'} to the project’s trash folder (.git/nextboard-trash or .nextboard-trash), so you can bring {trash.length === 1 ? 'it' : 'them'} back by hand.</p>
+        </ConfirmDialog>
+      )}
+      {moving && (
+        <ConfirmDialog
+          title={moving.sources.length === 1 ? `Move ${nameOf(moving.sources[0])} into ${nameOf(moving.dir) || 'the root'}?` : `Move ${moving.sources.length} items into ${nameOf(moving.dir) || 'the root'}?`}
+          confirmLabel="Move"
+          onClose={() => setMoving(null)}
+          onConfirm={async () => {
+            if (noAsk) localStorage.setItem(NO_ASK_MOVE, '1');
+            await doMove(moving.sources, moving.dir);
+          }}
+        >
+          {moving.sources.length > 1 && <NameList keys={moving.sources} />}
+          <p>
+            Into <span className="mono">{ws.relLabel(moving.dir) || splitKey(moving.dir).abs}</span>. Open tabs follow the files, and Undo puts them back.
+          </p>
+          <Checkbox label="Don’t ask again when I drag files" checked={noAsk} onChange={setNoAsk} />
         </ConfirmDialog>
       )}
     </div>
