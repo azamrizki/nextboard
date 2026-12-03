@@ -47,8 +47,8 @@ Commands:
   instances        Every instance on this machine: state, address, version, service, data folder
   update           Download the latest stable release (or --version tag), then restart every
                    instance's service that runs this binary
-  tools            Install the code editor's tools that come with npm (Tailwind CSS's language
-                   server); install and update do it too, unless --no-tools
+  tools            Install the code editor's language servers that come with npm (TypeScript,
+                   Vue, Tailwind CSS, PHP, YAML, Bash); install and update do it too, unless --no-tools
   browser-sandbox  Let NextBoard Chromium make its sandbox where Linux restricts it (run with sudo once)
   version          Print the version
 

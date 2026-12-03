@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/azamrizki/nextboard/internal/studio"
 )
 
 // fakeNPM puts an npm in bin that "installs" a package by writing the command it brings,
@@ -88,5 +90,26 @@ func TestEnsureOncePerVersion(t *testing.T) {
 	EnsureOnce(context.Background(), data, "0.27.0")
 	if _, err := os.Stat(filepath.Join(bin, "nbtest-lsp")); err != nil {
 		t.Fatal("not installed for a new version")
+	}
+}
+
+// Every server installed here is one the editor's catalog runs (studio.LangServers), with the
+// package its Install names: the two lists cannot drift apart.
+func TestToolsAreTheCatalogs(t *testing.T) {
+	for _, tool := range Tools {
+		if tool.Command == "tsc" {
+			continue // TypeScript itself, for typescript-language-server's tsserver
+		}
+		ok := false
+		for _, ls := range studio.LangServers {
+			for _, c := range ls.Candidates {
+				if c[0] == tool.Command && strings.Contains(ls.Install, tool.Package) {
+					ok = true
+				}
+			}
+		}
+		if !ok {
+			t.Errorf("%s (%s) is not a catalog server installed with that package", tool.Command, tool.Package)
+		}
 	}
 }

@@ -58,7 +58,7 @@ func cmdInstall(args []string) error {
 	listen := fs.String("listen", "", "listen address, default 127.0.0.1:12312, or the next free block for another instance (saved in config.json)")
 	publicURL := fs.String("public-url", "", "public HTTPS URL in nginx, e.g. https://board.example.com (saved in config.json)")
 	noStart := fs.Bool("no-start", false, "install without starting the service")
-	noTools := fs.Bool("no-tools", false, "do not install the code editor's tools (npm install -g @tailwindcss/language-server)")
+	noTools := fs.Bool("no-tools", false, "do not install the code editor's language servers with npm (nextboard tools)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/azamrizki/nextboard/main/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --system        # pasang ke /usr/local/bin
 #   curl -fsSL …/install.sh | sh -s -- --instance=work # another instance, ~/.nextboard-work
-#   curl -fsSL …/install.sh | sh -s -- --no-tools      # tanpa npm install -g @tailwindcss/language-server
+#   curl -fsSL …/install.sh | sh -s -- --no-tools      # tanpa language server code editor (npm install -g)
 #
 # Env: NEXTBOARD_REPO (owner/nama), NEXTBOARD_VERSION (mis. v0.2.0, default latest).
 set -eu
@@ -81,7 +81,8 @@ case ":$PATH:" in
   *) echo "Catatan: tambahkan $PREFIX ke PATH (mis. di ~/.profile)." ;;
 esac
 
-# Tool code editor yang datang lewat npm (language server Tailwind CSS): `install` memasangnya
+# Language server code editor yang datang lewat npm (TypeScript, Vue, Tailwind CSS, PHP, YAML,
+# Bash): `install` memasangnya
 # sendiri; tanpa service, `tools` yang memasangnya. Tanpa sudo, dan gagal pun install tetap lanjut.
 NOTOOLS=""
 [ "$TOOLS" = 1 ] || NOTOOLS="--no-tools"

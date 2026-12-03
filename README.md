@@ -48,7 +48,7 @@ Their terminals, your code, live previews and shared memory on one canvas, acros
 curl -fsSL https://raw.githubusercontent.com/azamrizki/nextboard/main/install.sh | sh
 ```
 
-The script checks the release's SHA-256, puts `nextboard` in `~/.local/bin`, sets up a service (systemd user service on Linux, LaunchAgent on macOS) and prints a one-time setup link, valid for 30 minutes. Add `-s -- --no-service` after `sh` to install only the binary. It also installs the code editor's tools that come with npm, today Tailwind CSS's language server (`npm install -g @tailwindcss/language-server`, never with sudo; without npm, or when npm needs sudo, it says the command to run and goes on); `-s -- --no-tools` leaves them out.
+The script checks the release's SHA-256, puts `nextboard` in `~/.local/bin`, sets up a service (systemd user service on Linux, LaunchAgent on macOS) and prints a one-time setup link, valid for 30 minutes. Add `-s -- --no-service` after `sh` to install only the binary. It also installs the code editor's language servers that come with npm when they are missing: TypeScript (`typescript-language-server`, and `typescript@6` only where there is no `tsc` at all), Vue, Tailwind CSS, PHP (Intelephense), YAML and Bash (`npm install -g …`, never with sudo; without npm, or when npm needs sudo, it says the command to run and goes on); `-s -- --no-tools` leaves them out.
 
 **3. Open the setup link**, choose the admin password and name your hub. Lost the link? `nextboard setup-link` makes a new one.
 
@@ -491,8 +491,8 @@ Please report security problems through a [private security advisory](https://gi
 | `nextboard setup-link` | Create a new one-time setup link |
 | `nextboard reset-password` | Reset the admin password; every browser logs in again |
 | `nextboard pair` | Print a QR code and pairing code for a device |
-| `nextboard update [--version tag] [--force] [--instance name] [--no-tools]` | Install the latest stable release, or the one named, and restart every instance's service that runs this binary (with `--instance`, only that one); the code editor's npm tools are installed first when missing |
-| `nextboard tools` | Install the code editor's tools that come with npm (Tailwind CSS's language server) when missing. `install` and `update` do it too, and the hub itself once per version a minute after it starts (an update from the web), unless `NEXTBOARD_NO_TOOLS` is set or it runs with `--dev` |
+| `nextboard update [--version tag] [--force] [--instance name] [--no-tools]` | Install the latest stable release, or the one named, and restart every instance's service that runs this binary (with `--instance`, only that one); the code editor's npm language servers are installed first when missing |
+| `nextboard tools` | Install the code editor's language servers that come with npm (TypeScript, Vue, Tailwind CSS, PHP, YAML, Bash) when missing. `install` and `update` do it too, and the hub itself once per version a minute after it starts (an update from the web), unless `NEXTBOARD_NO_TOOLS` is set or it runs with `--dev` |
 | `sudo nextboard browser-sandbox [--instance name]` | Let NextBoard Chromium make its sandbox where Ubuntu 23.10+ restricts it; only needed without a Chrome or Chromium installed from a package |
 | `nextboard version` | Print the version, channel, commit and build time |
 

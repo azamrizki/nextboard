@@ -1,5 +1,6 @@
 // Package edtools installs the tools the code editor relies on that do not come with NextBoard:
-// language servers installed with npm, such as Tailwind CSS's (docs/API-studio.md §7.3). They are
+// the language servers installed with npm (TypeScript, Vue, Tailwind CSS, PHP, YAML, Bash;
+// docs/API-studio.md §7.3). They are
 // set up when NextBoard is installed or updated (`nextboard install`, `nextboard update`, and the
 // hub itself once per version, which covers an update from the web), and by `nextboard tools`.
 // Never with sudo: a machine whose npm needs it is told the command to run.
@@ -26,9 +27,18 @@ type Tool struct {
 	For string
 }
 
-// Tools are those NextBoard sets up.
+// Tools are those NextBoard sets up: the language servers of the editor's catalog that npm
+// installs (studio/lsp.go), in the order they are installed. TypeScript's server reads tsserver
+// from a TypeScript up to 6 beside it; TypeScript itself is installed only where there is no tsc
+// at all, so a TypeScript the owner installed is never replaced.
 var Tools = []Tool{
+	{Command: "tsc", Package: "typescript@6", For: "the TypeScript and JavaScript server's tsserver"},
+	{Command: "typescript-language-server", Package: "typescript-language-server", For: "TypeScript and JavaScript in the code editor"},
+	{Command: "vue-language-server", Package: "@vue/language-server", For: "Vue in the code editor"},
 	{Command: "tailwindcss-language-server", Package: "@tailwindcss/language-server", For: "Tailwind CSS suggestions in the code editor"},
+	{Command: "intelephense", Package: "intelephense", For: "PHP in the code editor"},
+	{Command: "yaml-language-server", Package: "yaml-language-server", For: "YAML in the code editor"},
+	{Command: "bash-language-server", Package: "bash-language-server", For: "shell scripts in the code editor"},
 }
 
 // installMax bounds one npm install.

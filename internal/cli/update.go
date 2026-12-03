@@ -22,7 +22,7 @@ func cmdUpdate(args []string) error {
 	repo := fs.String("repo", version.Repo, "GitHub repo owner/name")
 	force := fs.Bool("force", false, "reinstall even if the version is the same, or older")
 	tag := fs.String("version", "", "install this release, such as a beta (v0.4.0-beta.1), instead of the latest stable one")
-	noTools := fs.Bool("no-tools", false, "do not install the code editor's tools (npm install -g @tailwindcss/language-server)")
+	noTools := fs.Bool("no-tools", false, "do not install the code editor's language servers with npm (nextboard tools)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
