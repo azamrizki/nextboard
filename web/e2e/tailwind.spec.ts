@@ -50,3 +50,23 @@ test('a Tailwind project: class names are suggested inside class="…", without 
   await page.keyboard.type(' text-', { delay: 60 });
   await expect(suggest.getByText(/^text-/).first()).toBeVisible({ timeout: 15_000 });
 });
+
+// The editor's own CSS service knows Tailwind's at-rules: @utility and @theme are no "Unknown at
+// rule", while an at-rule that is really unknown still is. No language server needed.
+test('Tailwind at-rules are no unknown at-rules in a stylesheet', async ({ page, hub }, info) => {
+  test.skip(info.project.name !== 'dark' && info.project.name !== 'light', 'desktop');
+  const p = await hub.project('WindCss');
+  writeFileSync(join(p.path, 'app.css'), '@import "tailwindcss";\n@theme {\n  --color-brand: #4f46e5;\n}\n@utility scroll-fade {\n  mask: none;\n}\n');
+  writeFileSync(join(p.path, 'bad.css'), '@bogus-rule x;\n');
+  await hub.ops(p.wid, [{ op: 'put', node: { id: 'n_tailwind02', kind: 'editor', x: 0, y: 0, w: 1200, h: 720, data: {} } }]);
+  await page.goto(`/p/${p.id}/w/${p.wid}?card=n_tailwind02`);
+  await expect(page.locator('.wb')).toBeVisible({ timeout: 20_000 });
+  const side = page.locator('.wb-side');
+  // the control first: the service marks what it does not know
+  await side.getByRole('treeitem', { name: 'bad.css' }).click();
+  await expect(page.locator('.monaco-editor .squiggly-warning').first()).toBeVisible({ timeout: 15_000 });
+  await side.getByRole('treeitem', { name: 'app.css' }).click();
+  await expect(page.locator('.monaco-editor .view-line', { hasText: '@utility' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.monaco-editor .squiggly-warning, .monaco-editor .squiggly-error')).toHaveCount(0);
+});

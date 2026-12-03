@@ -3,6 +3,7 @@
 // from the design tokens; the language of a model comes from its file name.
 
 import * as monaco from 'monaco-editor';
+import { addTailwindAtRules } from './tailwindCss';
 import { currentAppTheme, onThemeChange } from '../../lib/theme';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker.js?worker';
@@ -144,6 +145,8 @@ export function setupMonaco() {
     d.setDiagnosticsOptions(diagnostics);
     d.setCompilerOptions(compiler);
   }
+  // Tailwind CSS's @theme, @utility, @apply… are known to the CSS service, not "unknown at rules"
+  addTailwindAtRules(monaco);
 }
 
 /** Hand TypeScript and JavaScript to a language server: the built-in service steps aside. */
