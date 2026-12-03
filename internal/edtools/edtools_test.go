@@ -34,6 +34,9 @@ func setup(t *testing.T) (bin string) {
 	bin = t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	oldLogin := loginPath
+	t.Cleanup(func() { loginPath = oldLogin })
+	loginPath = func() string { return "" }
 	return bin
 }
 
@@ -111,5 +114,38 @@ func TestToolsAreTheCatalogs(t *testing.T) {
 		if !ok {
 			t.Errorf("%s (%s) is not a catalog server installed with that package", tool.Command, tool.Package)
 		}
+	}
+}
+
+// A hub run as a service has a bare PATH; npm from nvm is only on the login shell's: it is found
+// there and run with it.
+func TestEnsureFindsNpmOnTheLoginShellsPath(t *testing.T) {
+	setup(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	nvm := t.TempDir()
+	fakeNPM(t, nvm, "nbtest-lsp", false)
+	loginPath = func() string { return nvm + ":/usr/bin:/bin" }
+	r := Ensure(context.Background(), nil)
+	if r.NoNpm || len(r.Installed) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	// and what it installed there is found next time
+	if r := Ensure(context.Background(), nil); len(r.Present) != 1 {
+		t.Fatalf("second %+v", r)
+	}
+}
+
+// Without npm nothing is marked done: the next start tries again.
+func TestEnsureOnceRetriesWithoutNpm(t *testing.T) {
+	bin := setup(t)
+	data := t.TempDir()
+	EnsureOnce(context.Background(), data, "0.26.2")
+	if _, err := os.Stat(filepath.Join(data, markerName)); err == nil {
+		t.Fatal("marked done without npm")
+	}
+	fakeNPM(t, bin, "nbtest-lsp", false)
+	EnsureOnce(context.Background(), data, "0.26.2")
+	if _, err := os.Stat(filepath.Join(bin, "nbtest-lsp")); err != nil {
+		t.Fatal("not installed once npm came")
 	}
 }

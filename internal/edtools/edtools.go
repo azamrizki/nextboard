@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/azamrizki/nextboard/internal/machine"
 )
 
 // Tool is one command the editor runs, and the npm package that brings it.
@@ -48,6 +50,39 @@ const installMax = 5 * time.Minute
 // language servers are looked up the same way, studio/lsp.go).
 const extraPath = "$HOME/.npm-global/bin:$HOME/.local/bin:$HOME/.bun/bin"
 
+// loginPath is the PATH of the user's interactive login shell, as the hub's own commands and the
+// editor's language servers get it (machine.Local): a hub run as a service has a bare PATH of its
+// own, and Node.js from nvm, asdf or fnm is only on the one the shell's rc file makes. Tests replace it.
+var loginPath = func() string { return machine.NewLocal(machine.Config{}).LoginPath() }
+
+// searchPath is where commands are looked for and npm runs: the login shell's PATH, this
+// process's, then the usual per-user folders.
+func searchPath() string {
+	home, _ := os.UserHomeDir()
+	var parts []string
+	seen := map[string]bool{}
+	for _, list := range []string{loginPath(), os.Getenv("PATH"), strings.ReplaceAll(extraPath, "$HOME", home)} {
+		for _, d := range filepath.SplitList(list) {
+			if d != "" && !seen[d] {
+				seen[d] = true
+				parts = append(parts, d)
+			}
+		}
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
+}
+
+// lookIn is the path of name in one of path's folders, "" when none has it.
+func lookIn(path, name string) string {
+	for _, d := range filepath.SplitList(path) {
+		f := filepath.Join(d, name)
+		if st, err := os.Stat(f); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return f
+		}
+	}
+	return ""
+}
+
 // Result says what Ensure did.
 type Result struct {
 	// Present were there already; Installed were installed now; Failed could not be.
@@ -65,8 +100,9 @@ func Ensure(ctx context.Context, out io.Writer) Result {
 	}
 	var r Result
 	var missing []Tool
+	path := searchPath()
 	for _, t := range Tools {
-		if found(ctx, t.Command) {
+		if lookIn(path, t.Command) != "" {
 			r.Present = append(r.Present, t.Package)
 		} else {
 			missing = append(missing, t)
@@ -75,7 +111,8 @@ func Ensure(ctx context.Context, out io.Writer) Result {
 	if len(missing) == 0 {
 		return r
 	}
-	if !found(ctx, "npm") {
+	npm := lookIn(path, "npm")
+	if npm == "" {
 		r.NoNpm = true
 		for _, t := range missing {
 			r.Failed = append(r.Failed, t.Package)
@@ -86,7 +123,9 @@ func Ensure(ctx context.Context, out io.Writer) Result {
 	for _, t := range missing {
 		say("Installing %s (%s)…", t.Package, t.For)
 		c, cancel := context.WithTimeout(ctx, installMax)
-		cmd := exec.CommandContext(c, "sh", "-c", `PATH="$PATH:`+extraPath+`"; exec npm install -g --no-fund --no-audit "$1"`, "sh", t.Package)
+		cmd := exec.CommandContext(c, npm, "install", "-g", "--no-fund", "--no-audit", t.Package)
+		// npm runs node by name: the same PATH it was found on
+		cmd.Env = append(withoutPath(os.Environ()), "PATH="+path)
 		b, err := cmd.CombinedOutput()
 		cancel()
 		if err != nil {
@@ -104,14 +143,14 @@ func Ensure(ctx context.Context, out io.Writer) Result {
 	return r
 }
 
-// found reports whether name runs here: on PATH, or in the usual per-user folders.
-func found(ctx context.Context, name string) bool {
-	if _, err := exec.LookPath(name); err == nil {
-		return true
+func withoutPath(env []string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
 	}
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return exec.CommandContext(c, "sh", "-c", `PATH="$PATH:`+extraPath+`"; command -v "$1" >/dev/null 2>&1`, "sh", name).Run() == nil
+	return out
 }
 
 func lastLine(s string) string {
@@ -129,7 +168,7 @@ const markerName = "editor-tools.json"
 
 // EnsureOnce runs Ensure once per NextBoard version (the hub at start, after an install or an
 // update from the web), in the background of the caller, logging what it did. A version already
-// seen to, or one whose tools could not be installed for lack of npm, is not tried again.
+// seen to is not tried again; one whose npm was not found is, at the next start.
 func EnsureOnce(ctx context.Context, dataDir, version string) {
 	path := filepath.Join(dataDir, markerName)
 	var mark struct {
@@ -149,6 +188,10 @@ func EnsureOnce(ctx context.Context, dataDir, version string) {
 		log.Printf("editor tools: npm not found, so %s is not installed", strings.Join(r.Failed, ", "))
 	case len(r.Failed) > 0:
 		log.Printf("editor tools: could not install %s (npm install -g by hand)", strings.Join(r.Failed, ", "))
+	}
+	// without npm nothing was tried: the next start tries again (npm may come, or be found then)
+	if r.NoNpm {
+		return
 	}
 	b, _ := json.Marshal(map[string]string{"version": version})
 	if err := os.WriteFile(path, b, 0o600); err != nil {
