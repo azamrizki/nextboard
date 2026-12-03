@@ -27,8 +27,11 @@ type LangServer struct {
 	Candidates [][]string
 	Install    string
 	// Extra serves its languages next to their main server, and only while the
-	// extension that asks for it is installed.
+	// extension that asks for it is installed, or the project uses it (Detect).
 	Extra bool
+	// Detect is a script run in the project folder that prints yes when the
+	// project uses what the server is for: it then starts without its extension.
+	Detect string
 }
 
 // LangServers is the catalog. CSS, HTML and JSON are absent: the editor brings
@@ -54,9 +57,16 @@ var LangServers = []LangServer{
 	{ID: "dockerfile", Name: "Dockerfile", Languages: []string{"dockerfile"}, Candidates: [][]string{{"docker-langserver", "--stdio"}}, Install: "npm install -g dockerfile-language-server-nodejs"},
 	{ID: "vue", Name: "Vue", Languages: []string{"vue"}, Candidates: [][]string{{"vue-language-server", "--stdio"}}, Install: "npm install -g @vue/language-server typescript-language-server typescript@6"},
 	{ID: "toml", Name: "Taplo", Languages: []string{"toml"}, Candidates: [][]string{{"taplo", "lsp", "stdio"}}, Install: "cargo install taplo-cli --locked --features lsp"},
-	{ID: "tailwind", Name: "Tailwind CSS", Languages: []string{"html", "css", "scss", "less", "javascript", "typescript", "vue"}, Extra: true,
-		Candidates: [][]string{{"tailwindcss-language-server", "--stdio"}}, Install: "npm install -g @tailwindcss/language-server"},
+	{ID: "tailwind", Name: "Tailwind CSS", Languages: []string{"html", "css", "scss", "less", "javascript", "typescript", "vue", "php", "blade"}, Extra: true,
+		Candidates: [][]string{{"tailwindcss-language-server", "--stdio"}}, Install: "npm install -g @tailwindcss/language-server", Detect: tailwindDetectScript},
 }
+
+// tailwindDetectScript prints yes for a project that uses Tailwind CSS: a
+// tailwind.config file (v3), or tailwindcss or an @tailwindcss package in the
+// package.json of its folder or of a folder one level down (a Laravel app, a
+// monorepo's packages). Version 4 needs no config file, but it is always a dependency.
+const tailwindDetectScript = `for f in tailwind.config.js tailwind.config.cjs tailwind.config.mjs tailwind.config.ts; do [ -f "$f" ] && { printf yes; exit 0; }; done; ` +
+	`for p in package.json */package.json; do [ -f "$p" ] && grep -Eqs '"(tailwindcss|@tailwindcss/[a-z0-9-]+)"[[:space:]]*:' "$p" && { printf yes; exit 0; }; done; exit 0`
 
 // ErrNoLangServer: the catalog has no such server or none is installed.
 var ErrNoLangServer = errors.New("language server not found on this machine")
@@ -81,6 +91,8 @@ type LSPStatus struct {
 	Command   string   `json:"command"`
 	Install   string   `json:"install"`
 	Extra     bool     `json:"extra,omitempty"`
+	// Detected: an extra server the project uses (its Detect), started without its extension.
+	Detected bool `json:"detected,omitempty"`
 	// Plugin is where TypeScript's server finds the Vue plugin, when Vue's server
 	// leaves the script of a file to it (version 3 and later).
 	Plugin string `json:"plugin,omitempty"`
@@ -151,6 +163,11 @@ func LangServerStatus(ctx context.Context, h machine.Host, root string) ([]LSPSt
 		}
 		if st.ID == "go" && !found["go"] {
 			st.Install = goToolchainInstall
+		}
+		if ls.Detect != "" && st.Available {
+			if res, err := execScriptIn(ctx, h, root, ls.Detect, nil, lspProbeTimeout, 1<<8); err == nil {
+				st.Detected = strings.TrimSpace(string(res.Stdout)) == "yes"
+			}
 		}
 		if st.ID == "vue" && st.Available {
 			if res, err := execScriptIn(ctx, h, root, vuePluginScript, nil, lspProbeTimeout, 1<<12); err == nil {

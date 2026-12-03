@@ -369,6 +369,23 @@ export function hubOf(model: Model): LspHub | null {
   return modelHubs.get(model.uri.toString()) ?? null;
 }
 
+/** An extra server is on while its extension is installed, or when the project uses it. */
+const extraOn = (s: LspServer) => !!s.detected || hasNative(`lsp:${s.id}`);
+
+/**
+ * Class names are written in strings (class="…", className='…', @apply …): where Tailwind's server
+ * serves the file, suggestions come up as one types inside strings too, as the Tailwind extension
+ * asks of VS Code. Elsewhere strings stay quiet, Monaco's default. `ed` alone, or every editor.
+ */
+export function syncStringSuggestions(ed?: monaco.editor.ICodeEditor) {
+  for (const e of ed ? [ed] : monaco.editor.getEditors()) {
+    const m = e.getModel();
+    if (!m) continue;
+    const on = !!hubOf(m)?.serves(m, 'tailwind');
+    e.updateOptions({ quickSuggestions: { other: 'on', comments: 'off', strings: on ? 'on' : 'off' } });
+  }
+}
+
 /** Language servers of one part of a project. */
 export class LspHub {
   servers: LspServer[] = [];
@@ -412,9 +429,14 @@ export class LspHub {
     return this.servers.find((s) => !s.extra && s.languages.includes(language));
   }
 
-  /** The servers that work next to the main one, while their extension is installed. */
+  /** Whether server id works on this file (an extra one: on, available and of its language). */
+  serves(model: Model, id: string): boolean {
+    return this.extrasFor(model.getLanguageId()).some((s) => s.id === id);
+  }
+
+  /** The servers that work next to the main one: while their extension is installed, or the project uses them (Tailwind CSS). */
   private extrasFor(language: string): LspServer[] {
-    return this.servers.filter((s) => s.extra && s.available && hasNative(`lsp:${s.id}`) && s.languages.includes(language));
+    return this.servers.filter((s) => s.extra && s.available && extraOn(s) && s.languages.includes(language));
   }
 
   connFor(model: Model): Connection | undefined {
@@ -474,17 +496,19 @@ export class LspHub {
       }
       c.open(model);
     }
+    syncStringSuggestions();
   }
 
   /** An extension came or went: its server follows. */
   private extrasChanged() {
     if (this.disposed) return;
     for (const s of this.servers) {
-      if (!s.extra || hasNative(`lsp:${s.id}`)) continue;
+      if (!s.extra || extraOn(s)) continue;
       this.conns.get(s.id)?.close();
       this.conns.delete(s.id);
     }
     for (const { model } of this.models.values()) this.route(model);
+    syncStringSuggestions();
     this.host.changed();
   }
 
@@ -735,7 +759,8 @@ export class LspHub {
   }
 }
 
-const TRIGGERS = ['.', ':', '>', '"', "'", '/', '@', '<', '$', '-', '\\', '(', '#'];
+// a space too: Tailwind's server suggests the next class after one; only servers that declare a character are asked on it
+const TRIGGERS = ['.', ':', '>', '"', "'", '/', '@', '<', '$', '-', '\\', '(', '#', ' '];
 
 const providerLanguages = new Set<string>();
 

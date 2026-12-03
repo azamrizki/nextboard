@@ -249,8 +249,10 @@ export interface LspServer {
   available: boolean;
   command: string;
   install: string;
-  /** Works next to its languages' main server, while its extension is installed. */
+  /** Works next to its languages' main server, while its extension is installed or the project uses it. */
   extra?: boolean;
+  /** An extra server the project uses (Tailwind CSS in its package.json or a config file): it starts without its extension. */
+  detected?: boolean;
   /** Vue only: where TypeScript's server finds the plugin that makes it read Vue files. */
   plugin?: string;
 }

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -519,4 +520,67 @@ func TestLangServerStatusFindsPath(t *testing.T) {
 		}
 	}
 	t.Fatal("no go row")
+}
+
+// A project that uses Tailwind CSS gets its server without the extension: a config file, or
+// tailwindcss in a package.json of the project or one folder down; another project does not.
+func TestTailwindDetected(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "tailwindcss-language-server"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	h := machine.NewLocal(machine.Config{})
+	detected := func(root string) bool {
+		t.Helper()
+		rows, err := LangServerStatus(context.Background(), h, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.ID == "tailwind" {
+				if !r.Available || !r.Extra || !slices.Contains(r.Languages, "blade") {
+					t.Fatalf("%+v", r)
+				}
+				return r.Detected
+			}
+		}
+		t.Fatal("no tailwind row")
+		return false
+	}
+	write := func(root, name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain := t.TempDir()
+	write(plain, "package.json", `{"dependencies":{"react":"19.0.0"},"description":"not tailwindcss"}`)
+	if detected(plain) {
+		t.Fatal("a project without Tailwind")
+	}
+	v4 := t.TempDir()
+	write(v4, "package.json", `{"devDependencies":{"@tailwindcss/vite": "4.1.0","tailwindcss":"4.1.0"}}`)
+	if !detected(v4) {
+		t.Fatal("tailwindcss in package.json")
+	}
+	v3 := t.TempDir()
+	write(v3, "tailwind.config.js", "module.exports = {}\n")
+	if !detected(v3) {
+		t.Fatal("a config file")
+	}
+	mono := t.TempDir()
+	write(mono, "package.json", `{"private":true}`)
+	write(mono, "web/package.json", `{"devDependencies":{"tailwindcss": "3.4.0"}}`)
+	if !detected(mono) {
+		t.Fatal("one folder down")
+	}
 }

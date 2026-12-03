@@ -19,6 +19,7 @@ vi.mock('./monaco', () => ({
     Uri: URI,
     editor: {
       getModels: () => models,
+      getEditors: () => [],
       getModel: (u: URI) => models.find((m) => m.uri.toString() === u.toString()) ?? null,
       setModelMarkers: (m: Model, owner: string, list: { message: string }[]) => markers.push({ uri: m.uri.toString(), owner, list }),
     },
@@ -89,5 +90,23 @@ describe('LspHub across parts', () => {
     h.applyDiagnostics('file:///srv/app/x.ts', [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, message: 'boom' }]);
     expect(markers.map((x) => x.uri)).toEqual([there.uri.toString()]);
     expect(markers[0].uri).not.toBe(here.uri.toString());
+  });
+});
+
+describe('extra servers', () => {
+  it('Tailwind works on a file of its languages when the project uses it, without its extension', () => {
+    const tailwind = { id: 'tailwind', name: 'Tailwind CSS', languages: ['html', 'css', 'typescript', 'blade'], available: true, command: 'tailwindcss-language-server --stdio', install: '', extra: true };
+    const h = hub('local', '/home/me/shop');
+    const ts = model('local', '/home/me/shop/a.tsx');
+    // the extension is not installed (nativeExt is mocked off): only `detected` turns it on
+    h.servers = [{ ...tailwind }];
+    expect(h.serves(ts as never, 'tailwind')).toBe(false);
+    h.servers = [{ ...tailwind, detected: true }];
+    expect(h.serves(ts as never, 'tailwind')).toBe(true);
+    // not on a language it does not serve, nor when the machine lacks it
+    const go = { ...ts, getLanguageId: () => 'go' };
+    expect(h.serves(go as never, 'tailwind')).toBe(false);
+    h.servers = [{ ...tailwind, detected: true, available: false }];
+    expect(h.serves(ts as never, 'tailwind')).toBe(false);
   });
 });

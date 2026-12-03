@@ -31,6 +31,7 @@ import { ProposalPane } from './IdeProposal';
 import { FileIcon } from './Explorer';
 import { showHistory, toggleFileBlame } from './gitLens';
 import { hasNative } from './nativeExt';
+import { syncStringSuggestions } from './lsp';
 import { gitError, gitSideChanged } from '../../git/common';
 import { jumpBookmark, toggleBookmark } from './bookmarks';
 import { CommitGraphView } from './CommitGraph';
@@ -214,7 +215,10 @@ function MonacoView({ ws, group, gi, doc, tab }: { ws: Workspace; group: Group; 
       viewStates.set(group, states);
     }
     if (shown.current && shown.current !== doc.path) states.set(shown.current, ed.saveViewState());
-    if (ed.getModel() !== doc.model) ed.setModel(doc.model);
+    if (ed.getModel() !== doc.model) {
+      ed.setModel(doc.model);
+      syncStringSuggestions(ed);
+    }
     if (shown.current !== doc.path) {
       const vs = states.get(doc.path);
       if (vs) ed.restoreViewState(vs);
