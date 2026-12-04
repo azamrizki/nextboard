@@ -137,7 +137,7 @@ func (m *Manager) buildWhisper(ctx context.Context, root string, gen []string, l
 		cmd := m.cfg.Command(ctx, "cmake", args...)
 		cmd.Dir = root
 		cmd.Env = append(cmd.Environ(), "CMAKE_BUILD_PARALLEL_LEVEL="+strconv.Itoa(runtime.NumCPU()))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+		cmd.SysProcAttr = childAttr(true)
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		pr, pw := io.Pipe()
 		cmd.Stdout, cmd.Stderr = pw, pw
@@ -264,7 +264,7 @@ func (m *Manager) startWhisper(ctx context.Context) (string, error) {
 	cmd.Stdout = io.Discard
 	cmd.Stderr = lineWriter{stderr}
 	// it dies with the hub
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	cmd.SysProcAttr = childAttr(false)
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("whisper-server does not start: %w", err)
 	}
