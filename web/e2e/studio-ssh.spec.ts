@@ -52,7 +52,10 @@ test('the code card works on a project over SSH', async ({ page, hub }, info) =>
   await expect(page.locator('.wb-tab', { hasText: 'README.md' })).toBeVisible({ timeout: 20_000 });
   const side = page.locator('.wb-side');
 
-  // the tree, with what git ignores dimmed
+  // the tree: what git ignores is hidden, then shown dimmed with the eye button
+  await expect(side.getByRole('treeitem', { name: 'src' })).toBeVisible();
+  await expect(side.getByRole('treeitem', { name: 'build' })).toHaveCount(0);
+  await side.getByRole('button', { name: 'Show git-ignored files' }).click();
   await expect(side.getByRole('treeitem', { name: 'build' })).toHaveClass(/is-dim/);
   await expect(side.getByRole('treeitem', { name: 'src' })).not.toHaveClass(/is-dim/);
 

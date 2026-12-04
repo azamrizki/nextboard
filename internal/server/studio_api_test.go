@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -163,11 +164,15 @@ func TestCodeAndMarkdownStudioAPI(t *testing.T) {
 	write("docs/guide.md", "# Guide\n[home](../README.md)")
 	write("docs/lonely.md", "alone")
 	write("node_modules/a/b.md", "# vendored")
-	_ = os.Mkdir(filepath.Join(dir, ".git"), 0o755)
+	write(".gitignore", "node_modules/\n")
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
 	pid, _ := h.studioProject(dir)
 	q := "?path=" + dir
+	// what git ignores and git's own folder are left out; .gitignore, docs and README show
 	st, tr := h.do("GET", "/api/machines/local/fs/tree"+q, nil, nil)
-	if st != 200 || len(tr["entries"].([]any)) != 2 || !strings.Contains(fmt.Sprint(tr["pruned"]), "node_modules") {
+	if st != 200 || len(tr["entries"].([]any)) != 3 || !strings.Contains(fmt.Sprint(tr["pruned"]), "node_modules") || !strings.Contains(fmt.Sprint(tr["pruned"]), ".git") {
 		t.Fatalf("tree %d %v", st, tr)
 	}
 	if st, b := h.do("GET", "/api/machines/local/fs/tree?path="+h.srv.st.Dir, nil, nil); st != 403 {

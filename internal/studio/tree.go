@@ -19,16 +19,14 @@ import (
 // TreeMax is the entry limit of one tree level.
 const TreeMax = 5000
 
-// PruneDirs are hidden folders of the tree (shown with hidden=1).
+// PruneDirs are the heavy folders a walk of the project (search, the file list without git,
+// Markdown links) skips. The tree shows them unless git ignores them, as it does any entry.
 var PruneDirs = map[string]bool{
 	".git": true, "node_modules": true, "build": true, "dist": true, ".next": true, ".nuxt": true, ".svelte-kit": true,
 	"venv": true, ".venv": true, "target": true, "vendor": true, "coverage": true, "DerivedData": true, "Pods": true,
 	"__pycache__": true, ".cache": true, ".turbo": true, ".gradle": true, ".idea": true,
 	".nextboard-trash": true,
 }
-
-// KeepDotfiles stay visible although they start with a dot.
-var KeepDotfiles = map[string]bool{".gitignore": true, ".env.example": true, ".editorconfig": true, ".github": true, ".claude": true}
 
 // binaryExt marks files the editor does not open.
 var binaryExt = map[string]bool{
@@ -45,12 +43,33 @@ var binaryExt = map[string]bool{
 // BinaryName reports whether a file name has a binary extension.
 func BinaryName(name string) bool { return binaryExt[strings.ToLower(path.Ext(name))] }
 
-// Hidden reports whether an entry is hidden by default.
-func Hidden(name string, dir bool) bool {
-	if dir && PruneDirs[name] {
-		return true
+// NeverShown are never in the tree, even when it shows ignored entries: git's own folder.
+var NeverShown = map[string]bool{".git": true}
+
+// ignoredScript prints, NUL-separated, the names of its folder that git ignores (the names come on
+// stdin, NUL-separated): .gitignore files, .git/info/exclude and the user's global excludes, as
+// `git status` reads them. Outside a work tree, or without git, it prints nothing. No code of the
+// repository runs: fsmonitor and hooks are off, as for every git call of the hub.
+const ignoredScript = `command -v git >/dev/null 2>&1 || exit 0; ` +
+	`git -c core.fsmonitor=false -c core.hooksPath=/dev/null check-ignore -z --stdin 2>/dev/null; exit 0`
+
+// gitIgnored is which of dir's names git ignores; none when dir is in no work tree.
+func gitIgnored(ctx context.Context, h machine.Host, dir string, names []string) map[string]bool {
+	out := map[string]bool{}
+	if len(names) == 0 {
+		return out
 	}
-	return strings.HasPrefix(name, ".") && !KeepDotfiles[name]
+	in := []byte(strings.Join(names, "\x00") + "\x00")
+	res, err := execScriptIn(ctx, h, dir, ignoredScript, in, 15*time.Second, 1<<22)
+	if err != nil {
+		return out
+	}
+	for _, n := range strings.Split(string(res.Stdout), "\x00") {
+		if n = strings.TrimSuffix(n, "/"); n != "" {
+			out[n] = true
+		}
+	}
+	return out
 }
 
 // TreeEntry is one row of fs/tree.
@@ -71,16 +90,28 @@ type TreeListing struct {
 	Truncated bool        `json:"truncated"`
 }
 
-// Tree lists one folder level: folders first, hidden entries left out
-// (named in Pruned) unless showHidden.
+// Tree lists one folder level: folders first. An entry git ignores is hidden: left out (named in
+// Pruned) unless showHidden, then marked. Dotfiles are entries like any other (owner, 2026-12-04):
+// only git's own folder is never listed.
 func Tree(ctx context.Context, h machine.Host, p string, showHidden bool) (*TreeListing, error) {
 	l, err := h.ListDir(ctx, p)
 	if err != nil {
 		return nil, err
 	}
+	names := make([]string, 0, len(l.Entries))
+	for _, e := range l.Entries {
+		if !NeverShown[e.Name] {
+			names = append(names, e.Name)
+		}
+	}
+	ignored := gitIgnored(ctx, h, l.Path, names)
 	out := &TreeListing{Path: l.Path, Entries: []TreeEntry{}, Pruned: []string{}}
 	for _, e := range l.Entries {
-		hid := Hidden(e.Name, e.Dir)
+		if NeverShown[e.Name] {
+			out.Pruned = append(out.Pruned, e.Name)
+			continue
+		}
+		hid := ignored[e.Name]
 		if hid && !showHidden {
 			out.Pruned = append(out.Pruned, e.Name)
 			continue
@@ -138,7 +169,8 @@ func Find(ctx context.Context, h machine.Host, root, q string, limit int) ([]Fin
 			if visited > FindMaxVisit || ctx.Err() != nil {
 				return out, true, nil
 			}
-			if Hidden(e.Name, e.Dir) || (e.Dir && strings.HasPrefix(e.Name, ".")) {
+			// a quick walk: no heavy folders, no dot folders
+			if e.Dir && (PruneDirs[e.Name] || strings.HasPrefix(e.Name, ".")) {
 				continue
 			}
 			full := path.Join(l.Path, e.Name)

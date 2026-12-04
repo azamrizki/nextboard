@@ -204,7 +204,8 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
         return;
       }
       for (const e of slot) {
-        if (e.hidden && !ws.showExcluded) continue;
+        // hidden = ignored by git; everything else shows, dotfiles too
+        if (e.hidden && !ws.showIgnored) continue;
         // a Root card's top rows are the parts, with their folder's key
         const p = e.key ?? joinKey(dir, e.name);
         if (ws.input?.kind === 'rename' && ws.input.path === p) {
@@ -586,14 +587,14 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
         <Button size="sm" variant="ghost" iconOnly icon="chevronUp" aria-label="Collapse folders" title="Collapse folders" onClick={() => ws.collapseAll()} />
         <Button
           size="sm"
-          variant={ws.showExcluded ? 'ghost' : 'secondary'}
+          variant={ws.showIgnored ? 'secondary' : 'ghost'}
           iconOnly
           icon="eye"
-          aria-label={ws.showExcluded ? 'Hide dotfiles and build folders' : 'Show dotfiles and build folders'}
-          aria-pressed={!ws.showExcluded}
-          title={ws.showExcluded ? 'Hide dotfiles and build folders' : 'Show dotfiles and build folders'}
+          aria-label="Show git-ignored files"
+          aria-pressed={ws.showIgnored}
+          title={ws.showIgnored ? 'Hide git-ignored files' : 'Show git-ignored files'}
           onClick={() => {
-            ws.showExcluded = !ws.showExcluded;
+            ws.showIgnored = !ws.showIgnored;
             ws.changed();
           }}
         />

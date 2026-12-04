@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -417,9 +418,13 @@ func TestTreeTrashRenameAndOutside(t *testing.T) {
 	mk("src/util/str.go", "package util")
 	mk("node_modules/x/index.js", "x")
 	mk(".env", "SECRET=1")
-	mk(".gitignore", "x")
+	mk(".agents/skills/a.md", "# a")
+	mk(".gitignore", "node_modules/\n.env\n")
 	mk("logo.png", "png")
-	_ = os.MkdirAll(filepath.Join(root, ".git"), 0o755)
+	// a real work tree: what git ignores is hidden, every other entry shows, dot or not
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
 	tr, err := Tree(ctx, h, root, false)
 	if err != nil {
 		t.Fatal(err)
@@ -431,13 +436,25 @@ func TestTreeTrashRenameAndOutside(t *testing.T) {
 			t.Fatal("png not binary")
 		}
 	}
-	if strings.Join(names, ",") != "src,.gitignore,logo.png,README.md" || !strings.Contains(strings.Join(tr.Pruned, ","), "node_modules") ||
-		!strings.Contains(strings.Join(tr.Pruned, ","), ".env") {
+	pruned := strings.Join(tr.Pruned, ",")
+	if strings.Join(names, ",") != ".agents,src,.gitignore,logo.png,README.md" || !strings.Contains(pruned, "node_modules") || !strings.Contains(pruned, ".env") || !strings.Contains(pruned, ".git") {
 		t.Fatalf("tree %v pruned %v", names, tr.Pruned)
 	}
+	// shown with hidden=1, marked; git's own folder never
 	all, _ := Tree(ctx, h, root, true)
-	if len(all.Entries) != 7 || len(all.Pruned) != 0 {
+	hidden := map[string]bool{}
+	for _, e := range all.Entries {
+		hidden[e.Name] = e.Hidden
+	}
+	if len(all.Entries) != 7 || !hidden["node_modules"] || !hidden[".env"] || hidden[".agents"] || hidden["src"] || strings.Join(all.Pruned, ",") != ".git" {
 		t.Fatalf("hidden=1 %+v", all)
+	}
+	// no work tree: nothing is ignored, so only .git is left out
+	bare := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(bare, "node_modules"), 0o755)
+	_ = os.WriteFile(filepath.Join(bare, ".env"), []byte("x"), 0o644)
+	if tp, _ := Tree(ctx, h, bare, false); len(tp.Entries) != 2 || len(tp.Pruned) != 0 {
+		t.Fatalf("no git %+v", tp)
 	}
 	found, _, err := Find(ctx, h, root, "util go", 10)
 	if err != nil || len(found) != 1 || found[0].Rel != "src/util/str.go" {

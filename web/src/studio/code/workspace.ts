@@ -350,7 +350,7 @@ export class Workspace implements ViewApi, PartView {
   panelOpen = false;
   panelH = 260;
   panelView: PanelView = 'terminal';
-  showExcluded = true;
+  showIgnored = false;
   search: SearchState = DEFAULT_SEARCH;
   /** Keys of the files opened last. */
   recent: string[] = [];
@@ -502,7 +502,7 @@ export class Workspace implements ViewApi, PartView {
     this.rightActive = saved.rightActive ?? '';
     this.hadTerminal = saved.hadTerminal === true || (saved.terminals?.length ?? 0) > 0;
     this.rightTab = saved.rightTab === 'agents' || saved.rightTab === 'cards' || (saved.rightTab === 'pane' && this.rightPanes.length) ? saved.rightTab : 'lead';
-    this.showExcluded = saved.showExcluded ?? true;
+    this.showIgnored = saved.showIgnored === true;
     this.search = { ...DEFAULT_SEARCH, ...saved.search };
     this.recent = saved.recent ?? [];
     this.terminals = saved.terminals ?? [];
@@ -872,7 +872,7 @@ export class Workspace implements ViewApi, PartView {
       rightActive: this.rightActive,
       rightTab: this.rightTab,
       ...(this.hadTerminal ? { hadTerminal: true } : {}),
-      showExcluded: this.showExcluded,
+      showIgnored: this.showIgnored,
       search: this.search,
       recent: this.recent,
       terminals: this.terminals,

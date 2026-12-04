@@ -76,7 +76,8 @@ export interface Persisted {
   panelOpen: boolean;
   panelH: number;
   panelView: PanelView;
-  showExcluded: boolean;
+  /** The tree shows what git ignores (dimmed); `.git` never shows. */
+  showIgnored: boolean;
   search: SearchState;
   recent: string[];
   terminals: string[];
