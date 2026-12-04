@@ -34,7 +34,8 @@ test('the voice assistant: on in Settings, opened from the header, a typed turn 
     }
     Object.assign(window, { SpeechRecognition: Quiet, webkitSpeechRecognition: Quiet });
   });
-  await hub.call('PATCH', '/api/settings', { agents: { paths: { local: { claude: FAKE } } }, voice: { assistant: false } });
+  // the browser hears and speaks: no Whisper or Piper to install
+  await hub.call('PATCH', '/api/settings', { agents: { paths: { local: { claude: FAKE } } }, voice: { assistant: false, listen: 'browser', speak: 'browser' } });
   const p = await hub.project('Voice');
 
   // off: no button; Settings › Voice turns it on

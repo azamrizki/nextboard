@@ -18,8 +18,8 @@ import type { AssistantState, ClientAction, Engine, EngineEvents, TranscriptItem
 export const DEFAULT_VOICE: VoiceSettings = {
   assistant: false,
   engine: 'pipeline',
-  listen: 'browser',
-  speak: 'browser',
+  listen: 'whisper',
+  speak: 'piper',
   brainModel: 'haiku',
   provider: '',
   realtimeModel: 'gpt-realtime-2.1-mini',

@@ -14,13 +14,13 @@ An **engine** is how a turn is heard, thought and spoken. `settings.voice.engine
 
 | Engine | Hears | Thinks | Speaks | Cost |
 |---|---|---|---|---|
-| `pipeline` (default) | `listen` | the voice NextCode chat (§4) | `speak` | free with `browser`/`whisper`/`piper` |
+| `pipeline` (default) | `listen` | the voice NextCode chat (§4) | `speak` | free (`whisper` and `piper` by default) |
 | `realtime` | OpenAI Realtime (`realtimeModel`, speech to speech) | the same model, with the tools of §5 | the same model | per token, the OpenAI provider |
 | `live` | GPT-Live (`liveModel`) | the voice NextCode chat, through GPT-Live's client delegation (§3.3) | GPT-Live | per minute, the OpenAI provider |
 
 `listen` (pipeline only): `browser` (Web Speech; audio goes to Google/Microsoft), `openai`
-(`gpt-4o-mini-transcribe` through the hub), `whisper` (whisper.cpp on the hub, installed on request).
-`speak` (pipeline only): `browser` (speechSynthesis), `piper` (Piper on the hub, installed on request),
+(`gpt-4o-mini-transcribe` through the hub), `whisper` (whisper.cpp on the hub, installed by the hub when in use, §3.6).
+`speak` (pipeline only): `browser` (speechSynthesis), `piper` (Piper on the hub, installed by the hub when in use),
 `openai` (`gpt-4o-mini-tts` through the hub).
 
 The browser always finds turns itself in `pipeline`: a voice activity detector (Silero VAD in the
@@ -34,8 +34,8 @@ turn taking.
 "voice": {
   "assistant": false,                 // the beta is on
   "engine": "pipeline",               // pipeline | realtime | live
-  "listen": "browser",                // browser | openai | whisper
-  "speak": "browser",                 // browser | piper | openai
+  "listen": "whisper",                // browser | openai | whisper
+  "speak": "piper",                   // browser | piper | openai
   "brainModel": "haiku",              // model of the voice NextCode chat ("" = NextCode's default)
   "provider": "",                     // OpenAI provider id (kind "openai") for openai/realtime/live; "" = none
   "realtimeModel": "gpt-realtime-2.1-mini",
@@ -117,6 +117,10 @@ Errors of OpenAI and the local engines: `409 voice_engine_missing` (not installe
   (`gpt-4o-mini-tts`, `instructions: "Speak naturally, warm and brief"`). One sentence at a time (≤ 600 chars).
 
 ### 3.6 Local engines
+The hub installs the ones `settings.voice` uses by itself (the assistant on, engine `pipeline`,
+`listen:"whisper"`, `speak:"piper"`), when it starts and when the voice settings change; one that
+failed is tried again only when the voice settings change. The endpoints below do it by hand.
+
 - `POST /api/voice/local/{engine}/install` (`piper` | `whisper`) → `202 {state:"installing"}`; progress
   as `voiceLocal` events `{type:"voiceLocal", engine, state, progress?, error?}`.
   - Piper: release `2023.11.14-2` `piper_linux_x86_64.tar.gz` (pinned SHA-256) and the voice

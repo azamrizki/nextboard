@@ -6,7 +6,12 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
+	"sync"
+	"sync/atomic"
+
+	"github.com/azamrizki/nextboard/internal/settings"
 
 	voicelocal "github.com/azamrizki/nextboard/internal/voice/local"
 )
@@ -123,5 +128,46 @@ func (s *Server) handleVoiceLocalDelete(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	default:
 		writeJSON(w, http.StatusOK, okBody)
+	}
+}
+
+// voiceAutoState: the local engines the assistant's settings need install by themselves, once
+// the hub runs (Run turns it on; tests never download).
+type voiceAutoState struct {
+	on      atomic.Bool
+	mu      sync.Mutex
+	last    settings.Voice
+	checked bool
+}
+
+// voiceAutoInstall installs Whisper and Piper when settings.voice uses them (the pipeline engine
+// with listen whisper, speak piper) and they are absent, at the hub's start and when the voice
+// settings change. One that failed is tried again only when the voice settings change.
+func (s *Server) voiceAutoInstall(v settings.Voice) {
+	if !s.voiceAuto.on.Load() || s.voiceLocal == nil {
+		return
+	}
+	s.voiceAuto.mu.Lock()
+	changed := !s.voiceAuto.checked || v != s.voiceAuto.last
+	s.voiceAuto.last, s.voiceAuto.checked = v, true
+	s.voiceAuto.mu.Unlock()
+	if !changed || !v.Assistant || v.Engine != "pipeline" {
+		return
+	}
+	for _, engine := range []string{"whisper", "piper"} {
+		if (engine == "whisper" && v.Listen != "whisper") || (engine == "piper" && v.Speak != "piper") {
+			continue
+		}
+		if s.voiceLocal.Supported(engine) != nil {
+			continue
+		}
+		if st := s.voiceLocal.Status(engine).State; st != voicelocal.StateAbsent && st != voicelocal.StateFailed {
+			continue
+		}
+		if _, err := s.voiceLocal.Install(engine); err != nil {
+			log.Printf("voice: install %s: %v", engine, err)
+		} else {
+			log.Printf("voice: installing %s for the assistant", engine)
+		}
 	}
 }

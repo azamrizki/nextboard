@@ -157,6 +157,8 @@ type Server struct {
 	voice voiceState
 	// voiceLocal installs and runs Piper and whisper.cpp (h_voice_local.go).
 	voiceLocal *voicelocal.Manager
+	// voiceAuto installs those the assistant's settings use, once the hub runs (Run).
+	voiceAuto voiceAutoState
 	// gui runs desktop apps of This PC for board tiles (h_gui.go).
 	gui *gui.Manager
 	// art makes project covers and icons (h_art.go).
@@ -384,6 +386,7 @@ func (s *Server) wire() {
 	s.settings.OnChange = func(v settings.Settings) {
 		s.events.Publish(map[string]any{"type": "settings", "settings": v})
 		s.machines.RefreshForwards()
+		s.voiceAutoInstall(v.Voice)
 	}
 	s.machines.OnChange = func(in machine.Info) {
 		s.events.Publish(map[string]any{"type": "machine", "machine": in})
@@ -465,6 +468,8 @@ func (s *Server) Run(ctx context.Context, opts Options) error {
 	s.startStudio()
 	s.uptime.Start()
 	s.dbs.Start()
+	s.voiceAuto.on.Store(true)
+	s.voiceAutoInstall(s.settings.View().Voice)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()

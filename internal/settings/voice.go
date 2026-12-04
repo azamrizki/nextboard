@@ -37,7 +37,8 @@ var (
 )
 
 func defaultVoice() Voice {
-	return Voice{Engine: "pipeline", Listen: "browser", Speak: "browser", BrainModel: "haiku",
+	// whisper and piper: free and private, installed on the hub by themselves once in use
+	return Voice{Engine: "pipeline", Listen: "whisper", Speak: "piper", BrainModel: "haiku",
 		RealtimeModel: "gpt-realtime-2.1-mini", LiveModel: "gpt-live-1.1", OpenAIVoice: "marin",
 		PiperVoice: "id_ID-news_tts-medium", Language: "id", IdleCloseSec: 120, AllowSend: true, AllowOpen: true}
 }

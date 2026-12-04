@@ -198,3 +198,39 @@ func TestVoiceLocalUnsupportedPlatform(t *testing.T) {
 		}
 	}
 }
+
+// The engines the assistant's settings use install by themselves once the hub runs: not while
+// the assistant is off, then as soon as it is on with speak "piper".
+func TestVoiceLocalAutoInstall(t *testing.T) {
+	h := newTestHub(t)
+	h.setup()
+	ts, src := voiceLocalFiles(t, nil)
+	useVoiceLocal(t, h, ts, src, "linux/amd64")
+	// a hub under test never downloads by itself
+	if code, b := h.do("PATCH", "/api/settings", map[string]any{"voice": map[string]any{"assistant": true, "listen": "browser"}}, nil); code != 200 {
+		t.Fatalf("settings %d %v", code, b)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if st := voiceLocalState(t, h, "piper"); st["state"] != "absent" {
+		t.Fatalf("installed without Run: %v", st)
+	}
+
+	h.srv.voiceAuto.on.Store(true)
+	h.do("PATCH", "/api/settings", map[string]any{"voice": map[string]any{"assistant": false}}, nil)
+	time.Sleep(200 * time.Millisecond)
+	if st := voiceLocalState(t, h, "piper"); st["state"] != "absent" {
+		t.Fatalf("installed with the assistant off: %v", st)
+	}
+	h.do("PATCH", "/api/settings", map[string]any{"voice": map[string]any{"assistant": true}}, nil)
+	end := time.Now().Add(15 * time.Second)
+	for voiceLocalState(t, h, "piper")["state"] != "ready" {
+		if time.Now().After(end) {
+			t.Fatalf("piper: %v", voiceLocalState(t, h, "piper"))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// whisper was not asked for (listen "browser")
+	if st := voiceLocalState(t, h, "whisper"); st["state"] != "absent" {
+		t.Fatalf("whisper: %v", st)
+	}
+}

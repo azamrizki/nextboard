@@ -632,6 +632,11 @@
   flex: 0 0 auto;
   margin-top: 2px;
 }
+/* an icon with no size of its own is the size of the text's icons (an <svg> alone fills its box) */
+:where(.asst-panel, .asst-missing, .asst-settings-head) svg {
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
 .asst-field-body {
   margin-top: var(--s-2);
 }

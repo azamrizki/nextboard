@@ -206,7 +206,7 @@ export function AssistantSettings() {
           <h3 id="va-local" className="section-title">
             Engines on the hub
           </h3>
-          <p className="setting-hint">Free and private: the audio stays on your hub. Installed on request.</p>
+          <p className="setting-hint">Free and private: the audio stays on your hub. The hub installs the ones the assistant uses by itself; Whisper is built there, which needs cmake and a C++ compiler.</p>
           {LOCAL.map((l) => (
             <LocalRow key={l.id} name={l.name} does={l.does} st={status.local[l.id]} busy={busy === l.id} onInstall={() => void local(l.id, true)} onRemove={() => void local(l.id, false)} />
           ))}
