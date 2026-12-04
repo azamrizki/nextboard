@@ -5,7 +5,7 @@ import { store as hubStore } from '../store';
 import { assistantActive } from './active';
 import type { Engine, EngineOptions, VoiceSessionInfo } from './types';
 
-const h = vi.hoisted(() => ({ opts: null as EngineOptions | null, engine: null as Engine | null }));
+const h = vi.hoisted(() => ({ opts: null as EngineOptions | null, engine: null as Engine | null, gone: undefined as ((id: string) => void) | undefined }));
 
 vi.mock('./engines', () => ({
   createEngine: (opts: EngineOptions) => {
@@ -15,6 +15,12 @@ vi.mock('./engines', () => ({
 }));
 
 vi.mock('./api', () => ({
+  onVoiceSessionGone: (fn: (id: string) => void) => {
+    h.gone = fn;
+    return () => {
+      h.gone = undefined;
+    };
+  },
   voiceApi: {
     open: vi.fn(),
     close: vi.fn(() => Promise.resolve({ ok: true })),
@@ -147,6 +153,15 @@ describe('client actions', () => {
     expect(assistant.get().nextcode).toBeUndefined();
     // the hub sends the next turns to the assistant again
     expect(voiceApi.talk).toHaveBeenCalledWith(SESSION.id, '');
+  });
+
+  it('stops when the hub no longer knows its session', async () => {
+    await assistant.start();
+    h.gone?.('vs_other');
+    expect(assistant.get().state).not.toBe('error');
+    h.gone?.(SESSION.id);
+    expect(assistant.get().state).toBe('error');
+    expect(assistant.get().error).toMatch(/ended on the hub/);
   });
 
   it('says what the hub asks it to say', async () => {

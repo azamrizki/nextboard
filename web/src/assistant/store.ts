@@ -11,7 +11,7 @@ import type { Attention, HubEvent } from '../lib/types';
 import { store as hubStore } from '../store';
 import { attentionLine, type LineLang } from '../voice/speech';
 import { setAssistantActive } from './active';
-import { voiceApi } from './api';
+import { onVoiceSessionGone, voiceApi } from './api';
 import type { AssistantState, ClientAction, Engine, EngineEvents, TranscriptItem, VoiceContext, VoiceSessionInfo, VoiceSettings } from './types';
 
 /** settings.voice as the hub has it by default (§2). */
@@ -259,7 +259,15 @@ export class AssistantController {
 
   private listen() {
     this.touch();
-    this.offEvents = hubStore.onEvent((ev) => this.onHubEvent(ev));
+    const offHub = hubStore.onEvent((ev) => this.onHubEvent(ev));
+    // the hub restarted (or dropped the session): what is left here talks to nobody
+    const offGone = onVoiceSessionGone((id) => {
+      if (this.view.session?.id === id && this.view.state !== 'error') this.fail('The assistant’s session ended on the hub (it restarted?). Start it again.');
+    });
+    this.offEvents = () => {
+      offHub();
+      offGone();
+    };
     this.idleTimer = setInterval(() => this.checkIdle(), IDLE_TICK_MS);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibility);

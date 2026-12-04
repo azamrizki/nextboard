@@ -453,7 +453,7 @@ func (s *Server) handleVoiceSTT(w http.ResponseWriter, r *http.Request, p *princ
 	case "whisper":
 		text, secs, err := s.voiceLocalTranscribe(ctx, audio, lang)
 		if errors.Is(err, errVoiceLocalMissing) {
-			writeErrCode(w, http.StatusConflict, "voice_engine_missing", "Whisper is not installed on the hub: install it in Settings › Voice")
+			writeErrCode(w, http.StatusConflict, "voice_engine_missing", s.voiceLocalMissing("whisper", "Whisper"))
 			return
 		}
 		if err != nil {
@@ -515,7 +515,7 @@ func (s *Server) handleVoiceTTS(w http.ResponseWriter, r *http.Request, p *princ
 		}
 		wav, err := s.voiceLocalSpeak(ctx, text, vc)
 		if errors.Is(err, errVoiceLocalMissing) {
-			writeErrCode(w, http.StatusConflict, "voice_engine_missing", "Piper is not installed on the hub: install it in Settings › Voice")
+			writeErrCode(w, http.StatusConflict, "voice_engine_missing", s.voiceLocalMissing("piper", "Piper"))
 			return
 		}
 		if err != nil {

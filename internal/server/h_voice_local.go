@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -170,4 +171,16 @@ func (s *Server) voiceAutoInstall(v settings.Voice) {
 			log.Printf("voice: installing %s for the assistant", engine)
 		}
 	}
+}
+
+// voiceLocalMissing says why a local engine cannot run yet: still installing, failed, or absent.
+func (s *Server) voiceLocalMissing(engine, name string) string {
+	st := s.voiceLocalStatuses()[engine]
+	switch st.State {
+	case voicelocal.StateInstalling:
+		return fmt.Sprintf("%s is still being installed on the hub (%d%%): try again in a minute", name, int(st.Progress*100))
+	case voicelocal.StateFailed:
+		return name + " could not be installed on the hub: " + st.Error
+	}
+	return name + " is not installed on the hub: install it in Settings › Voice"
 }

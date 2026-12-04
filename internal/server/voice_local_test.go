@@ -234,3 +234,22 @@ func TestVoiceLocalAutoInstall(t *testing.T) {
 		t.Fatalf("whisper: %v", st)
 	}
 }
+
+// Speech that needs an engine still installing says so, not "not installed".
+func TestVoiceLocalMissingSaysWhy(t *testing.T) {
+	h := newTestHub(t)
+	h.setup()
+	hold := make(chan struct{})
+	ts, src := voiceLocalFiles(t, hold)
+	useVoiceLocal(t, h, ts, src, "linux/amd64")
+	if got := h.srv.voiceLocalMissing("piper", "Piper"); !strings.Contains(got, "not installed") {
+		t.Fatalf("absent: %q", got)
+	}
+	if code, _ := h.do("POST", "/api/voice/local/piper/install", nil, nil); code != http.StatusAccepted {
+		t.Fatalf("install %d", code)
+	}
+	if got := h.srv.voiceLocalMissing("piper", "Piper"); !strings.Contains(got, "still being installed") {
+		t.Fatalf("installing: %q", got)
+	}
+	close(hold)
+}

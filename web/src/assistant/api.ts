@@ -1,6 +1,6 @@
 // The voice assistant's hub endpoints (docs/API-voice.md §3).
 
-import { ApiError, apiRequest } from '../api';
+import { ApiError, apiRequest, isCode } from '../api';
 import type { ToolResult, TurnReply, VoiceContext, VoiceSessionInfo, VoiceStatus, VoiceUsage } from './types';
 
 const enc = encodeURIComponent;
@@ -18,20 +18,33 @@ async function raw(path: string, body: BodyInit, type: string | null, signal?: A
   return res;
 }
 
+/** Told when the hub no longer knows a session (it restarted, or the session timed out). */
+const goneListeners = new Set<(sessionId: string) => void>();
+export function onVoiceSessionGone(fn: (sessionId: string) => void): () => void {
+  goneListeners.add(fn);
+  return () => goneListeners.delete(fn);
+}
+function watch<T>(id: string, p: Promise<T>): Promise<T> {
+  return p.catch((err: unknown) => {
+    if (isCode(err, 'voice_session_not_found')) goneListeners.forEach((fn) => fn(id));
+    throw err;
+  });
+}
+
 export const voiceApi = {
   status: () => apiRequest<VoiceStatus>('GET', '/api/voice'),
   open: (ctx: VoiceContext) => apiRequest<VoiceSessionInfo>('POST', '/api/voice/sessions', ctx),
   close: (id: string) => apiRequest<{ ok: boolean }>('DELETE', sess(id)),
-  context: (id: string, ctx: VoiceContext) => apiRequest<{ ok: boolean }>('POST', `${sess(id)}/context`, ctx),
+  context: (id: string, ctx: VoiceContext) => watch(id, apiRequest<{ ok: boolean }>('POST', `${sess(id)}/context`, ctx)),
   /** OpenAI Realtime: the browser's SDP offer → the answer (§3.3). */
   realtime: async (id: string, offerSdp: string, signal?: AbortSignal) =>
-    (await raw(`${sess(id)}/realtime`, offerSdp, 'application/sdp', signal)).text(),
-  live: (id: string, sdp: string) => apiRequest<{ sdp: string; liveSessionId: string }>('POST', `${sess(id)}/live`, { sdp }),
+    (await watch(id, raw(`${sess(id)}/realtime`, offerSdp, 'application/sdp', signal))).text(),
+  live: (id: string, sdp: string) => watch(id, apiRequest<{ sdp: string; liveSessionId: string }>('POST', `${sess(id)}/live`, { sdp })),
   usage: (id: string, u: VoiceUsage) => apiRequest<{ ok: boolean; monthCost: number }>('POST', `${sess(id)}/usage`, u),
-  tool: (id: string, name: string, args: unknown) => apiRequest<ToolResult>('POST', `${sess(id)}/tools/${enc(name)}`, { args }),
+  tool: (id: string, name: string, args: unknown) => watch(id, apiRequest<ToolResult>('POST', `${sess(id)}/tools/${enc(name)}`, { args })),
   /** The NextCode chat the owner talks to directly; '' = back to the assistant (§3.4). */
-  talk: (id: string, sessionId: string) => apiRequest<{ ok: boolean }>('POST', `${sess(id)}/talk`, { sessionId }),
-  turn: (id: string, text: string, signal?: AbortSignal) => apiRequest<TurnReply>('POST', `${sess(id)}/turn`, { text }, { signal }),
+  talk: (id: string, sessionId: string) => watch(id, apiRequest<{ ok: boolean }>('POST', `${sess(id)}/talk`, { sessionId })),
+  turn: (id: string, text: string, signal?: AbortSignal) => watch(id, apiRequest<TurnReply>('POST', `${sess(id)}/turn`, { text }, { signal })),
   /** Speech to text through the hub: WAV 16 kHz mono (§3.5). */
   stt: async (wav: Blob, language: string, signal?: AbortSignal) => {
     const f = new FormData();
