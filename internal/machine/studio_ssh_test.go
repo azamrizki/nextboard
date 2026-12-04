@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -142,9 +143,14 @@ func TestSSHCodeStudioFileOps(t *testing.T) {
 	put(t, root+"/src/a.go", "package a")
 	put(t, root+"/README.md", "# r")
 	put(t, root+"/node_modules/x.js", "x")
-	_ = os.MkdirAll(root+"/.git", 0o755)
+	put(t, root+"/.gitignore", "node_modules/\n")
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	// git, run on the server, says what is ignored; .git never shows
 	tr, err := studio.Tree(ctx, m, root, false)
-	if err != nil || len(tr.Entries) != 2 || tr.Entries[0].Name != "src" || tr.Entries[1].Mtime.IsZero() {
+	if err != nil || len(tr.Entries) != 3 || tr.Entries[0].Name != "src" || tr.Entries[1].Name != ".gitignore" || tr.Entries[1].Mtime.IsZero() ||
+		strings.Join(tr.Pruned, ",") != ".git,node_modules" {
 		t.Fatalf("tree %+v %v", tr, err)
 	}
 	if f, _, err := studio.Find(ctx, m, root, "a.go", 5); err != nil || len(f) != 1 {
