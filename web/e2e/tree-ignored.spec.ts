@@ -36,3 +36,27 @@ test('the file tree hides only what git ignores, and .git always', async ({ page
   await expect(item('.env')).toBeVisible();
   await expect(item('.git')).toHaveCount(0);
 });
+
+test('a project that is no git repository: its .gitignore still hides', async ({ page, hub }, info) => {
+  test.skip(info.project.name !== 'dark' && info.project.name !== 'light', 'desktop');
+  const p = await hub.project('NoRepo');
+  mkdirSync(join(p.path, 'vendor'));
+  mkdirSync(join(p.path, 'public', 'build'), { recursive: true });
+  writeFileSync(join(p.path, 'public', 'index.php'), '<?php\n');
+  writeFileSync(join(p.path, '.gitignore'), '/vendor\n/public/build\n');
+  writeFileSync(join(p.path, 'artisan'), '#!/usr/bin/env php\n');
+  await hub.ops(p.wid, [{ op: 'put', node: { id: 'n_treenorepo', kind: 'editor', x: 0, y: 0, w: 1200, h: 720, data: {} } }]);
+  await page.goto(`/p/${p.id}/w/${p.wid}?card=n_treenorepo`);
+  const tree = page.getByRole('tree', { name: 'Project files' });
+  await expect(tree).toBeVisible({ timeout: 20_000 });
+  const item = (name: string) => tree.getByRole('treeitem', { name, exact: true });
+  await expect(item('artisan')).toBeVisible();
+  await expect(item('vendor')).toHaveCount(0);
+  // a subfolder follows the project's .gitignore too
+  await item('public').click();
+  await expect(item('index.php')).toBeVisible();
+  await expect(item('build')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show git-ignored files' }).click();
+  await expect(item('vendor')).toBeVisible();
+  await expect(item('build')).toBeVisible();
+});

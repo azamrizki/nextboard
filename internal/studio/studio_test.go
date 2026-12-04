@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -425,7 +426,7 @@ func TestTreeTrashRenameAndOutside(t *testing.T) {
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
-	tr, err := Tree(ctx, h, root, false)
+	tr, err := Tree(ctx, h, root, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +442,7 @@ func TestTreeTrashRenameAndOutside(t *testing.T) {
 		t.Fatalf("tree %v pruned %v", names, tr.Pruned)
 	}
 	// shown with hidden=1, marked; git's own folder never
-	all, _ := Tree(ctx, h, root, true)
+	all, _ := Tree(ctx, h, root, "", true)
 	hidden := map[string]bool{}
 	for _, e := range all.Entries {
 		hidden[e.Name] = e.Hidden
@@ -453,8 +454,23 @@ func TestTreeTrashRenameAndOutside(t *testing.T) {
 	bare := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(bare, "node_modules"), 0o755)
 	_ = os.WriteFile(filepath.Join(bare, ".env"), []byte("x"), 0o644)
-	if tp, _ := Tree(ctx, h, bare, false); len(tp.Entries) != 2 || len(tp.Pruned) != 0 {
+	if tp, _ := Tree(ctx, h, bare, "", false); len(tp.Entries) != 2 || len(tp.Pruned) != 0 {
 		t.Fatalf("no git %+v", tp)
+	}
+	// ...unless the project folder is named: its .gitignore counts, in its subfolders too
+	_ = os.WriteFile(filepath.Join(bare, ".gitignore"), []byte("/node_modules\n.env\n/public/build\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(bare, "public", "build"), 0o755)
+	_ = os.WriteFile(filepath.Join(bare, "public", "index.php"), []byte("x"), 0o644)
+	tp, _ := Tree(ctx, h, bare, bare, false)
+	if names := treeNames(tp); names != "public,.gitignore" || len(tp.Pruned) != 2 || !slices.Contains(tp.Pruned, ".env") || !slices.Contains(tp.Pruned, "node_modules") {
+		t.Fatalf("no git, with root: %v %v", names, tp.Pruned)
+	}
+	if sub, _ := Tree(ctx, h, filepath.Join(bare, "public"), bare, false); treeNames(sub) != "index.php" || strings.Join(sub.Pruned, ",") != "build" {
+		t.Fatalf("no git, subfolder: %+v", sub)
+	}
+	// a root that does not hold the folder is not used
+	if other, _ := Tree(ctx, h, bare, t.TempDir(), false); len(other.Pruned) != 0 {
+		t.Fatalf("foreign root %+v", other)
 	}
 	found, _, err := Find(ctx, h, root, "util go", 10)
 	if err != nil || len(found) != 1 || found[0].Rel != "src/util/str.go" {
@@ -686,4 +702,12 @@ func TestWatcherPolling(t *testing.T) {
 	if err := w.Renew(id, time.Second); err != ErrWatchUnknown {
 		t.Fatalf("expired watch renewed: %v", err)
 	}
+}
+
+func treeNames(t *TreeListing) string {
+	var n []string
+	for _, e := range t.Entries {
+		n = append(n, e.Name)
+	}
+	return strings.Join(n, ",")
 }

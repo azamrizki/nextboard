@@ -48,19 +48,30 @@ var NeverShown = map[string]bool{".git": true}
 
 // ignoredScript prints, NUL-separated, the names of its folder that git ignores (the names come on
 // stdin, NUL-separated): .gitignore files, .git/info/exclude and the user's global excludes, as
-// `git status` reads them. Outside a work tree, or without git, it prints nothing. No code of the
-// repository runs: fsmonitor and hooks are off, as for every git call of the hub.
+// `git status` reads them. A folder in no work tree still has its project's .gitignore files
+// ($r, the project folder): git reads them through an empty repository made for the call and
+// removed after it. Without git, or with neither, it prints nothing. No code of the repository
+// runs: fsmonitor and hooks are off, as for every git call of the hub.
 const ignoredScript = `command -v git >/dev/null 2>&1 || exit 0; ` +
-	`git -c core.fsmonitor=false -c core.hooksPath=/dev/null check-ignore -z --stdin 2>/dev/null; exit 0`
+	`if ` + gitSafe + `rev-parse --is-inside-work-tree >/dev/null 2>&1; then ` +
+	gitSafe + `check-ignore -z --stdin 2>/dev/null; exit 0; fi; ` +
+	`[ -n "$r" ] && [ -d "$r" ] || exit 0; ` +
+	`t=$(mktemp -d 2>/dev/null) || exit 0; trap 'rm -rf "$t"' EXIT; ` +
+	`git init -q --bare "$t/g" >/dev/null 2>&1 || exit 0; ` +
+	gitSafe + `--git-dir="$t/g" --work-tree="$r" check-ignore -z --stdin 2>/dev/null; exit 0`
 
-// gitIgnored is which of dir's names git ignores; none when dir is in no work tree.
-func gitIgnored(ctx context.Context, h machine.Host, dir string, names []string) map[string]bool {
+// gitIgnored is which of dir's names git ignores. root is the project folder holding dir, for a
+// folder in no work tree; "" (or a folder not holding dir): only a work tree's rules count.
+func gitIgnored(ctx context.Context, h machine.Host, dir, root string, names []string) map[string]bool {
 	out := map[string]bool{}
 	if len(names) == 0 {
 		return out
 	}
+	if root != "" && !Inside(dir, root) {
+		root = ""
+	}
 	in := []byte(strings.Join(names, "\x00") + "\x00")
-	res, err := execScriptIn(ctx, h, dir, ignoredScript, in, 15*time.Second, 1<<22)
+	res, err := execScriptIn(ctx, h, dir, "r="+machine.Quote(root)+"; "+ignoredScript, in, 15*time.Second, 1<<22)
 	if err != nil {
 		return out
 	}
@@ -92,8 +103,9 @@ type TreeListing struct {
 
 // Tree lists one folder level: folders first. An entry git ignores is hidden: left out (named in
 // Pruned) unless showHidden, then marked. Dotfiles are entries like any other (owner, 2026-12-04):
-// only git's own folder is never listed.
-func Tree(ctx context.Context, h machine.Host, p string, showHidden bool) (*TreeListing, error) {
+// only git's own folder is never listed. root, the project folder holding p, lets the .gitignore
+// files of a project that is no git repository count too (gitIgnored).
+func Tree(ctx context.Context, h machine.Host, p, root string, showHidden bool) (*TreeListing, error) {
 	l, err := h.ListDir(ctx, p)
 	if err != nil {
 		return nil, err
@@ -104,7 +116,7 @@ func Tree(ctx context.Context, h machine.Host, p string, showHidden bool) (*Tree
 			names = append(names, e.Name)
 		}
 	}
-	ignored := gitIgnored(ctx, h, l.Path, names)
+	ignored := gitIgnored(ctx, h, l.Path, root, names)
 	out := &TreeListing{Path: l.Path, Entries: []TreeEntry{}, Pruned: []string{}}
 	for _, e := range l.Entries {
 		if NeverShown[e.Name] {

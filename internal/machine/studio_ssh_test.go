@@ -148,7 +148,7 @@ func TestSSHCodeStudioFileOps(t *testing.T) {
 		t.Fatalf("git init: %v %s", err, out)
 	}
 	// git, run on the server, says what is ignored; .git never shows
-	tr, err := studio.Tree(ctx, m, root, false)
+	tr, err := studio.Tree(ctx, m, root, "", false)
 	if err != nil || len(tr.Entries) != 3 || tr.Entries[0].Name != "src" || tr.Entries[1].Name != ".gitignore" || tr.Entries[1].Mtime.IsZero() ||
 		strings.Join(tr.Pruned, ",") != ".git,node_modules" {
 		t.Fatalf("tree %+v %v", tr, err)

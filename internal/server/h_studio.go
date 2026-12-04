@@ -278,7 +278,7 @@ func (s *Server) handleFSTree(w http.ResponseWriter, r *http.Request, p *princip
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), fsTimeout)
 	defer cancel()
-	t, err := studio.Tree(ctx, h, fp, r.URL.Query().Get("hidden") == "1")
+	t, err := studio.Tree(ctx, h, fp, r.URL.Query().Get("root"), r.URL.Query().Get("hidden") == "1")
 	if err != nil {
 		fsErr(w, err)
 		return

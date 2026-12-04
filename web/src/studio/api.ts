@@ -179,7 +179,8 @@ export const diagramApi = {
 const m = (id: string) => `/api/machines/${enc(id)}`;
 
 export const fsApi = {
-  tree: (mid: string, path: string, hidden = false) => get<TreeListing>(`${m(mid)}/fs/tree?path=${enc(path)}&hidden=${hidden ? 1 : 0}`),
+  /** root: the project folder holding path, so its .gitignore counts when it is no git repository. */
+  tree: (mid: string, path: string, hidden = false, root = '') => get<TreeListing>(`${m(mid)}/fs/tree?path=${enc(path)}&hidden=${hidden ? 1 : 0}${root ? `&root=${enc(root)}` : ''}`),
   find: (mid: string, root: string, q: string, limit = 50) =>
     get<{ items: FindItem[] | null; truncated: boolean }>(`${m(mid)}/fs/find?root=${enc(root)}&q=${enc(q)}&limit=${limit}`),
   mkdir: (mid: string, path: string, c: Confirm = {}) => post<FsStat>(`${m(mid)}/fs/mkdir`, { path, ...c }),

@@ -1190,7 +1190,9 @@ export class Workspace implements ViewApi, PartView {
     }
     try {
       const { machineId, abs } = splitKey(k);
-      const t = await treeSlots(() => fsApi.tree(machineId, abs, true));
+      // the part's folder: its .gitignore hides entries also when it is no git repository
+      const root = this.mountedPartOf(k)?.root ?? partHoldingOn(this.project, machineId, abs)?.path ?? '';
+      const t = await treeSlots(() => fsApi.tree(machineId, abs, true, root));
       const entries = (t.entries ?? [])
         .filter((e) => e.name !== '.git' && e.name !== '.nextboard-trash')
         .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
