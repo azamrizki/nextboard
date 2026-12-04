@@ -388,6 +388,8 @@ export interface Session extends SessionAgentFields {
   card?: string;
   /** A login profile's sign-in console: no order, loop or task types into it. */
   signIn?: boolean;
+  /** The voice assistant's own NextCode chat (docs/API-voice.md §4): listed nowhere. */
+  voice?: boolean;
   name: string;
   preset: string;
   machineId: string;
@@ -944,6 +946,25 @@ export interface Profile {
   home?: boolean;
 }
 
+/** settings.voice (docs/API-voice.md §2). */
+export interface VoiceSettings {
+  assistant: boolean;
+  engine: 'pipeline' | 'realtime' | 'live';
+  listen: 'browser' | 'openai' | 'whisper';
+  speak: 'browser' | 'piper' | 'openai';
+  brainModel: string;
+  provider: string;
+  realtimeModel: string;
+  liveModel: string;
+  openaiVoice: string;
+  piperVoice: string;
+  language: 'id' | 'en';
+  idleCloseSec: number;
+  allowSend: boolean;
+  allowOpen: boolean;
+  allowRisky: boolean;
+}
+
 export interface ShortcutMap {
   select: string;
   hand: string;
@@ -960,6 +981,8 @@ export interface ShortcutMap {
 
 export interface Settings {
   schemaVersion: number;
+  /** The voice assistant, beta (docs/API-voice.md §2). */
+  voice?: VoiceSettings;
   agents: {
     defaults: Record<string, string> | null;
     paths: Record<string, Record<string, string>> | null;

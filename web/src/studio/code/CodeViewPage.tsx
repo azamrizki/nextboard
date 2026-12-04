@@ -15,6 +15,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
+import { AssistantButton } from '../../assistant/AssistantButton';
 import '../../styles/orch.css';
 import '../../styles/phase7.css';
 import '../../styles/tiles.css';
@@ -277,6 +278,7 @@ function CodeViewBar({ project, bar, board, onBoard }: { project: Project; bar: 
           <Button size="sm" variant="ghost" iconOnly icon="settings" className="cv-icon" aria-label="Settings" title="NextBoard settings" onClick={() => navigate('/settings')} />
         </>
       )}
+      <AssistantButton compact={phone} />
       <MoreMenu project={project} avatar={!phone} />
     </header>
   );

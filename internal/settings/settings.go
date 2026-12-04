@@ -282,6 +282,7 @@ type Settings struct {
 	UI            UI            `json:"ui"`
 	NextCode      NextCode      `json:"nextcode"`
 	Host          Host          `json:"host"`
+	Voice         Voice         `json:"voice"`
 }
 
 // Defaults returns the document with every default.
@@ -318,6 +319,7 @@ func Defaults() Settings {
 		Usage:    defaultUsage(),
 		Editor:   Editor{OnSave: []OnSaveRule{}},
 		NextCode: NextCode{PermissionMode: "default", IdleExitMin: 30},
+		Voice:    defaultVoice(),
 	}
 }
 
@@ -415,7 +417,7 @@ const maxOnSaveRules = 50
 
 var topLevel = map[string]bool{"schemaVersion": true, "lead": true, "agents": true, "notifications": true, "shortcuts": true, "runner": true,
 	"delivery": true, "commands": true, "memory": true, "previews": true, "git": true, "usage": true, "editor": true,
-	"ui": true, "nextcode": true, "host": true}
+	"ui": true, "nextcode": true, "host": true, "voice": true}
 
 // Patch applies a JSON Merge Patch and returns the full new document.
 func (s *Store) Patch(patch []byte) (Settings, error) {
@@ -478,20 +480,24 @@ func mergePatch(target, patch any) any {
 }
 
 var (
-	idRe       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
-	machineRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	profileRe  = regexp.MustCompile(`^pf_[a-z0-9]{4,24}$`)
-	providerRe = regexp.MustCompile(`^ap_[a-z0-9]{4,24}$`)
-	mcpIDRe    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-	modelRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
-	effortRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,23}$`)
-	shortcutRe = regexp.MustCompile(`^[a-z0-9!-/:-@\[-` + "`" + `{-~]$`)
+	idRe         = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
+	machineRe    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	profileRe    = regexp.MustCompile(`^pf_[a-z0-9]{4,24}$`)
+	providerRe   = regexp.MustCompile(`^ap_[a-z0-9]{4,24}$`)
+	mcpIDRe      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	modelRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
+	effortRe     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,23}$`)
+	piperVoiceRe = regexp.MustCompile(`^[a-z]{2,3}_[A-Z]{2}-[a-z0-9_]{1,40}-(x_low|low|medium|high)$`)
+	shortcutRe   = regexp.MustCompile(`^[a-z0-9!-/:-@\[-` + "`" + `{-~]$`)
 )
 
 // ErrBadShortcut marks a shortcut validation failure.
 var ErrBadShortcut = errors.New("invalid shortcut")
 
 func validate(s *Settings) error {
+	if err := validateVoice(&s.Voice); err != nil {
+		return err
+	}
 	if !NextCodeModes[s.NextCode.PermissionMode] {
 		return badSetting("nextcode.permissionMode: default, acceptEdits, plan, auto or bypassPermissions")
 	}

@@ -258,6 +258,7 @@ func (s *Server) routes() {
 	s.routesLaravel(authed)
 	s.routesStudio(authed)
 	s.routesGUI(authed)
+	s.routesVoice(authed)
 
 	authed("POST /api/assets", s.handleAssetUpload)
 	authed("GET /api/assets/{id}", s.handleAssetGet)

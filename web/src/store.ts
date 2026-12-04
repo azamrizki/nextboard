@@ -553,7 +553,7 @@ const isRunning = (s: Session) => (!s.panel || s.agentKind === 'agent') && (s.st
 /** Sessions that are currently running (live chip). */
 export function useRunningSessions(): Session[] {
   const rec = useSlice((s) => s.sessions);
-  return useMemo(() => Object.values(rec).filter(isRunning).sort(byCreation), [rec]);
+  return useMemo(() => Object.values(rec).filter((x) => isRunning(x) && !x.voice).sort(byCreation), [rec]);
 }
 
 /**
@@ -563,7 +563,7 @@ export function useRunningSessions(): Session[] {
 export function useRunningCount(keep: (s: Session) => boolean = () => true): number {
   return useSlice((s) => {
     let n = 0;
-    for (const x of Object.values(s.sessions)) if (isRunning(x) && keep(x)) n++;
+    for (const x of Object.values(s.sessions)) if (isRunning(x) && !x.voice && keep(x)) n++;
     return n;
   });
 }

@@ -47,6 +47,7 @@ import (
 	"github.com/azamrizki/nextboard/internal/uptime"
 	"github.com/azamrizki/nextboard/internal/vault"
 	"github.com/azamrizki/nextboard/internal/version"
+	voicelocal "github.com/azamrizki/nextboard/internal/voice/local"
 )
 
 // Options configure Run (command-line overrides of config.json).
@@ -152,6 +153,10 @@ type Server struct {
 	review  *review.Manager
 	// studio holds the Phase 7 studios and usage (studio.go).
 	studio *studioHub
+	// voice is the voice assistant's open sessions (voice_core.go, docs/API-voice.md).
+	voice voiceState
+	// voiceLocal installs and runs Piper and whisper.cpp (h_voice_local.go).
+	voiceLocal *voicelocal.Manager
 	// gui runs desktop apps of This PC for board tiles (h_gui.go).
 	gui *gui.Manager
 	// art makes project covers and icons (h_art.go).
@@ -273,6 +278,7 @@ func New(opts Options) (_ *Server, err error) {
 	s.setupReview()
 	s.setupStudio()
 	s.setupGUI()
+	s.voiceLocal = s.newVoiceLocal(voicelocal.Config{})
 	s.setupAttachments()
 	s.setupChats()
 	s.roots.Prune()
@@ -501,6 +507,7 @@ func (s *Server) shutdown() {
 	s.closeGitPreview()
 	s.closeStudio()
 	s.gui.Close()
+	s.voiceLocal.Close()
 	s.jobs.Close()
 	if s.hookLn != nil {
 		s.hookLn.Close()
@@ -735,6 +742,8 @@ func bodyLimit(p string) int64 {
 		return 16 << 20 // an import, in chunks of at most this
 	case strings.HasPrefix(p, "/api/dbs/") || strings.HasSuffix(p, "/db-queries") || strings.HasSuffix(p, "/dbs"):
 		return 1 << 20 // SQL of up to 256 KB, an uploaded SSH key, as JSON
+	case p == "/api/voice/stt":
+		return 4<<20 + 64<<10 // up to 60 s of 16 kHz mono WAV, as a form
 	case p == "/api/net/upload":
 		return netUpMax // the speed test's upload, thrown away as it comes
 	case strings.HasPrefix(p, "/api/vault/items/"):

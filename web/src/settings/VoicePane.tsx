@@ -2,6 +2,7 @@
 // disclosure that the browser's recogniser may send audio to Google or Microsoft.
 
 import { useEffect, useState } from 'react';
+import { AssistantSettings } from '../assistant/AssistantSettings';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SettingRow, SwitchRow } from '../components/Switch';
@@ -42,6 +43,7 @@ export function VoicePane() {
   if (!supported)
     return (
       <div className="settings-cards">
+        <AssistantSettings />
         <section className="card settings-card">
           <p className="setting-hint">
             <Icon name="micOff" /> This browser has no speech recognition, so voice controls stay hidden here. Chrome and Edge have it.
@@ -52,6 +54,7 @@ export function VoicePane() {
 
   return (
     <div className="settings-cards">
+      <AssistantSettings />
       <section className="card settings-card" aria-labelledby="vc-main">
         <h3 id="vc-main" className="section-title">
           Voice (this browser)

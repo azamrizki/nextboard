@@ -95,6 +95,10 @@ type CreateRequest struct {
 	Card string `json:"card,omitempty"`
 	// SignIn: set by the hub for a profile's sign-in console only; never from a client.
 	SignIn bool `json:"-"`
+	// Voice: the voice assistant's NextCode chat (Spec.Voice) for the project VoiceProject; set by
+	// the hub only, never from a client.
+	Voice        bool   `json:"-"`
+	VoiceProject string `json:"-"`
 }
 
 // RestartRequest is the body of POST /api/sessions/{id}/restart.
@@ -307,7 +311,7 @@ func (m *Manager) Load() error {
 		} else {
 			s.spec.Paused, s.spec.PausedAt = false, nil // the stopped process died with the hub
 		}
-		if sp.Handle == "" {
+		if sp.Handle == "" && !sp.Voice {
 			noHandle = append(noHandle, s)
 		}
 		m.sessions[sp.ID] = s
@@ -758,6 +762,13 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	}
 	st := m.Settings()
 	a = m.nextcodeDefault(a, &req, st)
+	if req.Voice {
+		va, err := m.voiceChat(a, &req, st)
+		if err != nil {
+			return Info{}, err
+		}
+		a = va
+	}
 	if a.Kind == agent.KindAgent && st.Agents.Disabled[a.ID] {
 		return Info{}, ErrAgentDisabled
 	}
@@ -871,6 +882,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		Env: append([]string{}, a.Env...), Cwd: cwd,
 		Cols: clamp(req.Cols, 10, 500), Rows: clamp(req.Rows, 4, 300),
 		CreatedAt: time.Now().UTC(), ProjectID: req.ProjectID, WorkspaceID: req.WorkspaceID, PartID: req.PartID, Root: req.Root, Panel: req.Panel, Card: req.Card, SignIn: req.SignIn,
+		Voice: req.Voice, VoiceProject: req.VoiceProject,
 		Agent: a.ID, AgentKind: a.Kind, Yolo: yolo, ProfileID: profileID, ProviderID: providerID, AgentSessionID: aid,
 		Model: model, Effort: effort,
 	}
@@ -895,7 +907,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 			return Info{}, ErrHandleTaken
 		}
 		spec.Handle = req.Handle
-	} else {
+	} else if !req.Voice {
 		spec.Handle = m.nextHandleLocked()
 	}
 	s := newSession(m, spec)

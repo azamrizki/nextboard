@@ -981,7 +981,7 @@ Per-CLI statistics are also kept in the index and stay even after the CLI has de
 
 ## 11. Voice (D11–D13)
 
-Entirely in the client; the hub receives no audio and has no voice endpoint. While listening, the web also opens the microphone through `getUserMedia` to measure the waveform level (except Android); the value is only used on that page and the microphone is closed as soon as it is done.
+Push-to-talk and dictation are entirely in the client; they send the hub no audio. The voice assistant (beta, docs/API-voice.md) is separate: with its hub engines (OpenAI speech, Whisper) the audio goes to the hub. While listening, the web also opens the microphone through `getUserMedia` to measure the waveform level (except Android); the value is only used on that page and the microphone is closed as soon as it is done.
 
 - **Web:** `SpeechRecognition`/`webkitSpeechRecognition`, **opt-in** in Settings › Voice with a disclosure (UI text): "Speech recognition here is provided by your browser. In Chrome and Edge your audio is sent to Google or Microsoft to be transcribed. NextBoard never stores or sends audio. Turn on voice?". A browser without the API → voice controls hidden. Settings per client (localStorage): `enabled`, `lang` (BCP-47, default `en-US`), `holdSpace` (true), `dictationKey` (default hold `AltRight`), `ttsConfirmations` (true), `ttsVoice`.
 - **Push-to-talk:** hold Space while the board has focus (not a console/field) or hold/tap the mic button; interim results show in the command bar; release → `POST /api/projects/{id}/commands` `source:"voice"`; Esc cancels; max 60 s (cut off → not sent). Similar-sounding names are handed to the hub's fuzzy resolver (`didYouMean` confirmation). "yes/confirm/cancel" answers a pending confirmation.
@@ -1064,7 +1064,7 @@ Previews and their listeners are in memory only (the `web` nodes on the board ar
 - Runner: never yolo, read-only tools or no tools, output treated as untrusted (diagram JSON validated, Markdown rendered without raw HTML).
 - Remote skills/agent memory: the 428 protocol + backup on the hub (decision #3). Remote profiles stay references (decision #4).
 - Temporary folders: only in `/tmp` (`/tmp/nb-run.XXXXXX` through `mktemp -d`; usage = the fixed path `/tmp/nb-usage-<uid>-<hubId>` through `mkdir`, symlinks/someone else's refused), paths validated before `rm -rf`, recorded so they are surely cleaned up (decision #2).
-- Voice: opt-in with a disclosure; audio never goes to the hub.
+- Voice: opt-in with a disclosure; push-to-talk and dictation send the hub no audio (the voice assistant's hub engines do: docs/API-voice.md).
 
 ## 17. UX per client (what must be there)
 

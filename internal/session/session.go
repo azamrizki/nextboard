@@ -81,6 +81,11 @@ type Spec struct {
 	// SignIn: the console that signs a login profile in (Settings › Profiles). It is the
 	// profile's own CLI: no order, loop or task ever types into it.
 	SignIn bool `json:"signIn,omitempty"`
+	// Voice: the voice assistant's NextCode chat (docs/API-voice.md §4), made by the hub only. It
+	// is in no project or board and has no handle; VoiceProject is the project it serves ("" =
+	// none), so the assistant finds it again.
+	Voice        bool   `json:"voice,omitempty"`
+	VoiceProject string `json:"voiceProject,omitempty"`
 
 	// Phase 5 (docs/API-agents.md §7). Agent == Preset.
 	// An agent runs on This PC (MachineID); these say which server folder it

@@ -11,6 +11,7 @@
 // Credentials card needed.
 
 import { lazy, Suspense, useState } from 'react';
+import { AssistantButton } from '../assistant/AssistantButton';
 import { useAuth } from '../auth';
 import { useLayout } from '../lib/layout';
 import { Link, parseRoute, usePath } from '../lib/router';
@@ -108,6 +109,7 @@ function PhoneHeader({ project, workspaceId }: AppHeaderProps) {
           )}
         </div>
         <div className="header-right">
+          <AssistantButton compact />
           <UsagePill machineId={USAGE_MACHINE} />
           <NeedsYouChip />
           <LiveChip />
@@ -182,6 +184,7 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
       )}
 
       <div className="header-right">
+        <AssistantButton />
         <HostPill />
         <UsagePill machineId={USAGE_MACHINE} />
         <NeedsYouChip />

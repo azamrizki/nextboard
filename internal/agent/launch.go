@@ -90,6 +90,9 @@ type LaunchContext struct {
 	// replaces Claude Code's; for Codex its developer instructions), MCP (the servers Settings ›
 	// NextCode gives it) and NextCodeTools.
 	NextCode bool
+	// Voice: with NextCode, the voice assistant's chat (docs/API-voice.md §4): no built-in tool
+	// at all, only the hub's (its voice tools), which ask nothing of the CLI.
+	Voice bool
 }
 
 // NextCodeTools are the built-in tools a NextCode console has on Claude Code: the ones NextCode's
@@ -861,6 +864,15 @@ func planNextCode(a Agent, c *LaunchContext) (contextPlan, bool) {
 		}
 		var servers []MCPServer
 		hub := c.MCPURL // NextCode's agent tool, and a server's tools there
+		if c.Voice {
+			// no Claude Code tool: the hub's voice tools are all it has
+			p.args = append(p.args, "--tools", "")
+			if hub != "" {
+				p.args = append(p.args, "--allowedTools", "mcp__nextboard", "--mcp-config", "$NB_MCP")
+				p.env = append(p.env, "NB_MCP="+ClaudeMCPConfig(hub, nil))
+			}
+			return p, true
+		}
 		if hub != "" {
 			// spawning sub-agents asks nothing (what they do asks); a call lasts as long as they work
 			p.args = append(p.args, "--allowedTools", "mcp__nextboard__agent")

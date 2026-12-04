@@ -18,6 +18,7 @@ import (
 	"github.com/azamrizki/nextboard/internal/agentstate"
 	"github.com/azamrizki/nextboard/internal/machine"
 	"github.com/azamrizki/nextboard/internal/nextcode"
+	"github.com/azamrizki/nextboard/internal/settings"
 )
 
 // Errors of NextCode consoles.
@@ -28,7 +29,40 @@ var (
 	ErrNextCodeThisPC = errors.New("NextCode runs on This PC for now")
 	// ErrNextCodeNeedsProvider: NextCode's own engine has no login; it runs on an API provider.
 	ErrNextCodeNeedsProvider = errors.New("NextCode's own engine runs on an API provider: pick one, or add one in Settings › API providers")
+	// ErrNextCodeVoice: the voice assistant's chat runs with no tools but the hub's, which only
+	// Claude Code's engine can be told.
+	ErrNextCodeVoice = errors.New("the voice assistant's chat runs on a Claude account: set Settings › NextCode's account to a Claude login")
 )
+
+// VoicePermissionMode is the mode of the voice assistant's chat: it has no tools of its own, and
+// the hub's voice tools ask the owner themselves where they must.
+const VoicePermissionMode = "bypassPermissions"
+
+// voiceChat fits a request for the voice assistant's NextCode chat (docs/API-voice.md §4): on
+// NextCode's account (nextcodeDefault chose it), Claude Code's engine only, with the voice
+// brain model and a low effort, in no project, board or part, with no handle.
+func (m *Manager) voiceChat(a agent.Agent, req *CreateRequest, st settings.Settings) (agent.Agent, error) {
+	if a.Engine != nextcode.EngineClaude || a.Kind != agent.KindAgent {
+		return a, ErrNextCodeVoice
+	}
+	if model := st.Voice.BrainModel; model != "" && a.HasModels() {
+		req.Model = &model
+	}
+	if agent.ValidEffortFor(a, "low") {
+		low := "low"
+		req.Effort = &low
+	}
+	req.MachineID, req.ProjectID, req.WorkspaceID, req.PartID, req.Root = machine.LocalID, "", "", "", false
+	req.Panel, req.Card, req.Handle, req.Launch = true, "", "", nil
+	return a, nil
+}
+
+// IsVoice reports whether the console is the voice assistant's chat.
+func (s *Session) IsVoice() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.spec.Voice
+}
 
 // Chat is the console's NextCode driver, nil for a terminal console (or before it launched).
 func (s *Session) Chat() *nextcode.Driver {
@@ -124,8 +158,12 @@ func (s *Session) launchChat(spec Spec, a agent.Agent, mode string) {
 		d.Reset() // a restart or hand-over: the next message starts a CLI with the launch as it is now
 	} else {
 		// a new console starts in the mode of Settings › NextCode; one with a chat keeps its own
+		pmode := s.m.Settings().NextCode.PermissionMode
+		if spec.Voice {
+			pmode = VoicePermissionMode
+		}
 		nd, err := nextcode.New(nextcode.Config{Engine: a.Engine, HistoryPath: s.m.chatHistoryPath(spec.ID),
-			Start: s.chatStart, IdleExit: s.m.chatIdle(), PermissionMode: s.m.Settings().NextCode.PermissionMode, On: s.chatListener()})
+			Start: s.chatStart, IdleExit: s.m.chatIdle(), PermissionMode: pmode, On: s.chatListener()})
 		if err != nil {
 			s.setStatus(StatusError, -1, "the chat could not be opened: "+err.Error())
 			return
@@ -310,6 +348,9 @@ func (s *Session) chatHook(h agentstate.Hook) {
 	s.lastOutput = now
 	s.eng.Hook(h, now)
 	notify, ev := s.afterLocked(now, false)
+	if s.spec.Voice {
+		ev = nil // the assistant's own chat: its turns notify nobody
+	}
 	s.mu.Unlock()
 	s.finish(notify, ev)
 }

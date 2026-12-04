@@ -67,7 +67,7 @@ const gzipMinBytes = 1 << 10
 
 func gzippable(p string) bool {
 	switch path.Ext(p) {
-	case ".js", ".css", ".svg", ".json", ".html", ".map", ".txt":
+	case ".js", ".mjs", ".css", ".svg", ".json", ".html", ".map", ".txt", ".wasm":
 		return true
 	}
 	return false

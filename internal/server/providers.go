@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -327,28 +328,57 @@ func bareModel(m string) string {
 
 // costOf sums turns into a spend.
 func costOf(p providers.Provider, month string, turns []usage.Turn) ProviderSpend {
+	return costOfPriced(p, month, turns, nil)
+}
+
+// costOfPriced is costOf with ledger entries that carry their own cost (voice): their tokens
+// are counted but not priced again.
+func costOfPriced(p providers.Provider, month string, turns []usage.Turn, priced []ledgerEntry) ProviderSpend {
 	sp := ProviderSpend{Month: month, Budget: p.Budget, ByModel: []ModelSpend{}}
 	by := map[string]*ModelSpend{}
+	open := map[string]*usage.Tokens{} // each model's tokens without a cost of their own
+	fixed := map[string]float64{}      // each model's costs already known
+	model := func(name string) *ModelSpend {
+		m := by[name]
+		if m == nil {
+			_, ok := priceOf(p, name)
+			m = &ModelSpend{Model: name, Priced: ok}
+			by[name] = m
+			open[name] = &usage.Tokens{}
+		}
+		return m
+	}
+	add := func(t *usage.Tokens, o usage.Tokens) {
+		t.Input += o.Input
+		t.Output += o.Output
+		t.CacheRead += o.CacheRead
+		t.CacheWrite += o.CacheWrite
+	}
 	for _, t := range turns {
 		if month != "" && monthOf(t.At) != month {
 			continue
 		}
-		m := by[t.Model]
-		if m == nil {
-			_, ok := priceOf(p, t.Model)
-			m = &ModelSpend{Model: t.Model, Priced: ok}
-			by[t.Model] = m
+		m := model(t.Model)
+		add(&m.Tokens, t.Tokens)
+		add(open[t.Model], t.Tokens)
+	}
+	for _, e := range priced {
+		if month != "" && monthOf(e.At) != month {
+			continue
 		}
-		m.Input += t.Input
-		m.Output += t.Output
-		m.CacheRead += t.CacheRead
-		m.CacheWrite += t.CacheWrite
+		m := model(e.Model)
+		add(&m.Tokens, e.Tokens)
+		fixed[e.Model] += e.Cost
 	}
 	for _, m := range by {
+		o := open[m.Model]
+		m.Cost = fixed[m.Model]
 		if pr, ok := priceOf(p, m.Model); ok {
-			m.Cost = pr.Cost(m.Input, m.Output, m.CacheRead, m.CacheWrite)
-		} else if m.Input+m.Output > 0 {
+			m.Cost += pr.Cost(o.Input, o.Output, o.CacheRead, o.CacheWrite)
+		} else if o.Input+o.Output > 0 {
 			sp.Unpriced = append(sp.Unpriced, m.Model)
+		} else if fixed[m.Model] > 0 {
+			m.Priced = true
 		}
 		sp.Cost += m.Cost
 		sp.Tokens.Input += m.Input
@@ -365,7 +395,7 @@ func costOf(p providers.Provider, month string, turns []usage.Turn) ProviderSpen
 }
 
 func (s *Server) providerSpend(p providers.Provider, month string) ProviderSpend {
-	return costOf(p, month, s.providerTurns(p.ID))
+	return costOfPriced(p, month, s.providerTurns(p.ID), s.ledgerCosts(p.ID))
 }
 
 // ---- budget warnings
@@ -449,15 +479,26 @@ type ledgerEntry struct {
 	Model   string    `json:"model"`
 	Purpose string    `json:"purpose,omitempty"`
 	usage.Tokens
+	// Cost is what the use cost in US dollars, when the hub priced it itself (voice: minutes,
+	// characters, audio tokens); its tokens are then not priced again. 0 = priced from its tokens.
+	Cost float64 `json:"cost,omitempty"`
 }
 
 // noteProviderRun adds a hidden run's tokens to the provider's ledger: those runs keep no
 // transcript, so this is the only record of what they cost.
 func (s *Server) noteProviderRun(id, model, purpose string, t usage.Tokens) {
-	if id == "" || t.Input+t.Output+t.CacheRead+t.CacheWrite == 0 {
+	s.noteProviderCost(id, model, purpose, t, 0)
+}
+
+// noteProviderCost adds a use to the provider's ledger with its cost (0 = price its tokens).
+func (s *Server) noteProviderCost(id, model, purpose string, t usage.Tokens, cost float64) {
+	if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
+		cost = 0
+	}
+	if id == "" || (cost == 0 && t.Input+t.Output+t.CacheRead+t.CacheWrite == 0) {
 		return
 	}
-	b, _ := json.Marshal(ledgerEntry{At: time.Now().UTC(), Model: model, Purpose: purpose, Tokens: t})
+	b, _ := json.Marshal(ledgerEntry{At: time.Now().UTC(), Model: model, Purpose: purpose, Tokens: t, Cost: cost})
 	dir := s.st.Path("providers", id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
@@ -481,16 +522,38 @@ func (s *Server) ledgerTurns(id string) []usage.Turn {
 // ledgerFileTurns reads a file of ledgerEntry lines: the hub's ledger of hidden runs, or the one
 // NextCode's own agent keeps of its calls (<NEXTCODE_HOME>/usage.jsonl). A line it cannot read
 // (cut short by a crash) is left out.
+// Entries with a cost of their own are left to ledgerCosts.
 func ledgerFileTurns(path string) []usage.Turn {
+	var out []usage.Turn
+	for _, e := range ledgerFile(path) {
+		if e.Cost == 0 {
+			out = append(out, usage.Turn{At: e.At, Model: e.Model, Tokens: e.Tokens})
+		}
+	}
+	return out
+}
+
+// ledgerCosts are the entries of the provider's ledger that carry their own cost.
+func (s *Server) ledgerCosts(id string) []ledgerEntry {
+	var out []ledgerEntry
+	for _, e := range ledgerFile(filepath.Join(s.st.Path("providers", id), "ledger.jsonl")) {
+		if e.Cost > 0 {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func ledgerFile(path string) []ledgerEntry {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	var out []usage.Turn
+	var out []ledgerEntry
 	for _, l := range bytes.Split(b, []byte("\n")) {
 		var e ledgerEntry
 		if json.Unmarshal(l, &e) == nil && !e.At.IsZero() {
-			out = append(out, usage.Turn{At: e.At, Model: e.Model, Tokens: e.Tokens})
+			out = append(out, e)
 		}
 	}
 	return out

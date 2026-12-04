@@ -4,6 +4,7 @@
 // How they sound is speech.ts: one sentence per burst, in the voice language when it is one the
 // lines are written in, and one tab of the browser talking.
 
+import { assistantActive } from '../assistant/active';
 import { orchStore } from '../orch/store';
 import { store } from '../store';
 import { attentionLine, claimLine, lineLang, sayIn, speakable } from './speech';
@@ -60,6 +61,8 @@ export function installTts(): () => void {
     if (ev.type !== 'attention') return;
     const a = ev.attention;
     if ((a.kind !== 'finished' && a.kind !== 'needsYou') || spoken.has(a.id)) return;
+    // the voice assistant says these itself while it is open (docs/API-voice.md §7)
+    if (assistantActive()) return;
     spoken.add(a.id);
     if (spoken.size > 500) spoken.clear();
     burst[a.kind].ids.push(a.id);

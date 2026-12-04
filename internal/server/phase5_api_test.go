@@ -178,8 +178,11 @@ func TestSettingsAPIAndEvent(t *testing.T) {
 	if st, b := h.do("PATCH", "/api/settings", map[string]any{"shortcuts": map[string]any{"pen": "v"}}, nil); st != 400 || b["code"] != "bad_shortcut" {
 		t.Fatalf("dup shortcut %d %v", st, b)
 	}
-	// voice settings are per client (API-studio §11): never a hub key
-	if st, b := h.do("PATCH", "/api/settings", map[string]any{"voice": map[string]any{}}, nil); st != 400 || b["code"] != "bad_setting" {
+	// push-to-talk stays per client (API-studio §11); the hub's voice key is the assistant (API-voice §2)
+	if st, b := h.do("PATCH", "/api/settings", map[string]any{"voice": map[string]any{"engine": "telepathy"}}, nil); st != 400 || b["code"] != "bad_setting" {
+		t.Fatalf("bad voice engine %d %v", st, b)
+	}
+	if st, b := h.do("PATCH", "/api/settings", map[string]any{"bogus": map[string]any{}}, nil); st != 400 || b["code"] != "bad_setting" {
 		t.Fatalf("unknown key %d %v", st, b)
 	}
 }

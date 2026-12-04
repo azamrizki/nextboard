@@ -9,6 +9,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { api, ApiError, errorMessage, isStatus, setUnauthorizedHandler } from './api';
 import { startAttention } from './agents/attention';
 import { loadSettings } from './agents/settings';
+import { AssistantHost } from './assistant/AssistantPanel';
 import { AuthProvider } from './auth';
 import { Button } from './components/Button';
 import { Icon } from './components/Icon';
@@ -264,6 +265,7 @@ export function App() {
               <HomePage />
             )}
             {route.page !== 'print' && <OpenChoiceHost />}
+            {route.page !== 'print' && <AssistantHost />}
             {route.page !== 'print' && (
               <Suspense fallback={null}>
                 <CredentialRequests />

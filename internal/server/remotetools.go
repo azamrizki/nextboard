@@ -238,6 +238,9 @@ func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchC
 	if s.orch != nil {
 		s.orch.MemoryForgotten(sp.ID) // the project's memory does not go in: NextCode has its own
 	}
+	if sp.Voice {
+		return s.voiceChatContext(sp) // the voice assistant's chat (docs/API-voice.md §4)
+	}
 	// Clean NextCode: nothing of the CLI's own setup or the account's goes in, only NextCode's
 	c := &agent.LaunchContext{NextCode: true}
 	if err := s.ncKit.Ensure(); err != nil {
@@ -422,6 +425,9 @@ type remoteTarget struct {
 	// reaches only dbConn, its calls shown live under dbRun, recorded as dbWho.
 	databases            bool
 	dbConn, dbRun, dbWho string
+	// voice: the voice assistant's NextCode chat (docs/API-voice.md §4), which has the voice
+	// tools (voicetools.go) and nothing else
+	voice bool
 }
 
 func (t remoteTarget) tools() []map[string]any {
@@ -461,6 +467,9 @@ func (t remoteTarget) tools() []map[string]any {
 	if t.agents && t.sessionID != "" {
 		list = append(list, agentToolDef)
 	}
+	if t.voice && t.sessionID != "" {
+		list = append(list, voiceMCPToolList()...)
+	}
 	return list
 }
 
@@ -481,6 +490,11 @@ func (s *Server) handleRemoteMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sp := sess.Spec()
+	if sp.Voice {
+		// the voice assistant's chat: its voice tools only
+		s.serveRemoteRPC(w, r, remoteTarget{voice: true, sessionID: sp.ID})
+		return
+	}
 	t := remoteTarget{machineID: sp.RemoteMachineID, cwd: sp.RemoteCwd, projectID: sp.ProjectID, memory: true, sessionID: sp.ID, workspaceID: sp.WorkspaceID,
 		credentials: sp.ProjectID != "" && s.credVault != nil && s.credVault.HasAgentEntries(sp.ProjectID),
 		databases:   sp.ProjectID != "" && s.dbAgentsMay(sp.ProjectID)}
@@ -575,6 +589,12 @@ func (s *Server) remoteRPC(ctx context.Context, t remoteTarget, req rpcRequest) 
 		}
 		if json.Unmarshal(req.Params, &p) != nil {
 			return nil, map[string]any{"code": -32602, "message": "invalid params"}
+		}
+		if t.voice || isVoiceTool(p.Name) {
+			if !t.voice {
+				return remoteAnswer("this console does not have the tool "+p.Name, true), nil
+			}
+			return s.voiceMCPCall(ctx, t.sessionID, p.Name, p.Arguments), nil
 		}
 		if p.Name == "agent" {
 			if !t.agents {
