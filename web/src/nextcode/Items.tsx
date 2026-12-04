@@ -8,6 +8,7 @@ import { api, fsRawUrl } from '../api';
 import { useHighlighter, useMarkdown } from '../board/lazy';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
+import { onDownloadClick } from '../lib/download';
 import { formatDateTime } from '../lib/format';
 import { navigate } from '../lib/router';
 import { splitAttachedLine } from './attach';
@@ -496,7 +497,7 @@ function WriteCard({ tool, compact, waiting }: { tool: Tool; compact: boolean; w
       {content && <TAct icon="copy" label={`Copy ${name}`} onClick={(e) => void copyAndSay(content, e.currentTarget)} />}
       {at && done && <TAct icon="code" label="Open in Code view" onClick={() => rich?.openInCode(at)} />}
       {at && done && (
-        <a className="nc-tact" href={`${fsRawUrl(at.machineId, at.path)}&download=1`} download={name} title={`Download ${name}`} aria-label={`Download ${name}`}>
+        <a className="nc-tact" href={`${fsRawUrl(at.machineId, at.path)}&download=1`} download={name} title={`Download ${name}`} aria-label={`Download ${name}`} onClick={onDownloadClick}>
           <Icon name="download" />
         </a>
       )}

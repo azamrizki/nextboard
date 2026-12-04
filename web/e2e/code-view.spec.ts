@@ -267,6 +267,9 @@ test('a file is downloaded from its menu in the tree and from its tab', async ({
   // saved under its own name with its bytes, though a text file would otherwise be shown
   expect(a.suggestedFilename()).toBe('app.ts');
   expect(readFileSync((await a.path())!, 'utf8')).toBe('export const api = 1;\n');
+  // fetched by the page with its login, then saved: a phone's download manager asks without the
+  // SameSite=Strict cookie and got {"error":"unauthorized"}
+  expect(a.url()).toMatch(/^blob:/);
 
   await row.dblclick();
   const tab = page.locator('.wb-tab', { hasText: 'app.ts' });

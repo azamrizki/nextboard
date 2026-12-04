@@ -12,6 +12,7 @@ import { Button } from '../../components/Button';
 import { Icon, type IconName } from '../../components/Icon';
 import type { MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
+import { saveFileOrSay } from '../../lib/download';
 import { formatDateTime, timeAgo } from '../../lib/format';
 import type { DirEntry } from '../../lib/types';
 import { addPath, snapshotOf } from '../files';
@@ -87,12 +88,7 @@ function FileTileImpl({ id, data, selected }: NodeProps<FlowNode>) {
           {
             label: 'Download',
             icon: 'download' as const,
-            onSelect: () => {
-              const a = document.createElement('a');
-              a.href = fsRawUrl(d.machineId, d.path);
-              a.download = name;
-              a.click();
-            },
+            onSelect: () => saveFileOrSay(`${fsRawUrl(d.machineId, d.path)}&download=1`, name),
           },
         ]
       : []),

@@ -12,6 +12,7 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import { copyText } from '../lib/clipboard';
+import { onDownloadClick } from '../lib/download';
 import { projectParts } from '../lib/parts';
 import { useTheme } from '../lib/theme';
 import type { Project, Session } from '../lib/types';
@@ -446,7 +447,7 @@ function FilePreview({ at, line, onClose }: { at: Located; line: number; onClose
               Copy
             </Button>
           )}
-          <a className="btn btn-secondary btn-sm" href={`${raw}&download=1`} download={name}>
+          <a className="btn btn-secondary btn-sm" href={`${raw}&download=1`} download={name} onClick={onDownloadClick}>
             <Icon name="download" />
             Download
           </a>
@@ -528,7 +529,7 @@ function Lightbox({ pics, start, onClose }: { pics: Pic[]; start: number; onClos
           <Button size="sm" variant="secondary" icon={full ? 'fit' : 'fullscreen'} onClick={() => setFull(!full)}>
             {full ? 'Fit' : 'Actual size'}
           </Button>
-          <a className="btn btn-secondary btn-sm" href={pic.download ?? pic.src} download={pic.name}>
+          <a className="btn btn-secondary btn-sm" href={pic.download ?? pic.src} download={pic.name} onClick={onDownloadClick}>
             <Icon name="download" />
             Download
           </a>
