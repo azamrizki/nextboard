@@ -159,7 +159,7 @@ func (s *Server) runSubAgent(ctx context.Context, sid string, open func(token, m
 
 	input, _ := json.Marshal(task)
 	// At stays when it began, the card's Ended says when it finished: the chat shows how long it worked
-	card := nextcode.Item{ID: auth.RandomID("agent_"), Kind: nextcode.KindTool, Parent: parent, At: time.Now().UTC(),
+	card := nextcode.Item{ID: auth.RandomID(nextcode.SubAgentPrefix), Kind: nextcode.KindTool, Parent: parent, At: time.Now().UTC(),
 		Tool: &nextcode.Tool{Name: "Agent", Input: input, Status: nextcode.ToolRunning}}
 	d.PutItem(card)
 	finish := func(report string, status string) (string, bool) {

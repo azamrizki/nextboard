@@ -11,6 +11,14 @@ import (
 	"time"
 )
 
+// SubAgentPrefix starts the id of a sub-agent's card in the main chat, and of everything of its
+// work shown under it (the card's id, then "/").
+const SubAgentPrefix = "agent_"
+
+// IsSubAgentItem reports whether id is a hub sub-agent's card or part of its work: the hub, not
+// the main conversation's turn, says when those end.
+func IsSubAgentItem(id string) bool { return strings.HasPrefix(id, SubAgentPrefix) }
+
 // PutItem adds an item the hub makes in the chat, or replaces the one with its id (a sub-agent's
 // card as it goes).
 func (d *Driver) PutItem(it Item) {

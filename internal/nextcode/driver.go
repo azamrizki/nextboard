@@ -19,6 +19,8 @@ import (
 const (
 	// SnapshotItems is how many of the latest items a view gets when it connects.
 	SnapshotItems = 300
+	// windowMax bounds a page that grew back to the card its first items are under.
+	windowMax = 3000
 	// MaxMessage is the longest message the owner can send.
 	MaxMessage = 100_000
 	maxInput   = 64 << 10 // a tool call's input kept in the chat
@@ -222,8 +224,27 @@ func (d *Driver) dropLocked(sub *Sub) {
 	}
 }
 
+// windowStartLocked is where the page of the latest limit items before end begins, moved back
+// to the item of the main conversation the first ones are under (a sub-agent's card, the tool
+// call that holds it): a sub-agent's work never comes without its card, which would put it in the
+// main conversation. At most windowMax items.
+func (d *Driver) windowStartLocked(end, limit int) int {
+	from := max(end-limit, 0)
+	floor := max(end-windowMax, 0)
+	for i := end - 1; i >= from; i-- {
+		p := d.items[i].Parent
+		if p == "" {
+			continue
+		}
+		if j, ok := d.index[p]; ok && j < from && j >= floor {
+			from = j // and what lies between is looked at too, as i goes on down
+		}
+	}
+	return from
+}
+
 func (d *Driver) snapshotLocked() Frame {
-	from := max(len(d.items)-SnapshotItems, 0)
+	from := d.windowStartLocked(len(d.items), SnapshotItems)
 	items := append([]Item{}, d.items[from:]...)
 	reqs := make([]Request, len(d.reqs))
 	for i, r := range d.reqs {
@@ -307,7 +328,7 @@ func (d *Driver) Items(before string, limit int) ([]Item, bool) {
 	if limit <= 0 || limit > 1000 {
 		limit = SnapshotItems
 	}
-	from := max(end-limit, 0)
+	from := d.windowStartLocked(end, limit)
 	return append([]Item{}, d.items[from:end]...), from > 0
 }
 
@@ -600,7 +621,7 @@ func (d *Driver) wait(gen int, p *Proc) {
 	expected := d.expecting || d.closed
 	now := time.Now().UTC()
 	for i := range d.items {
-		if t := d.items[i].Tool; t != nil && t.Status == ToolRunning {
+		if t := d.items[i].Tool; t != nil && t.Status == ToolRunning && !IsSubAgentItem(d.items[i].ID) {
 			t.Status = ToolStopped
 			it := d.items[i]
 			d.persistLocked(record{Item: &it})
@@ -823,9 +844,10 @@ func (d *Driver) turnEndLocked(e ev, now time.Time) {
 	if e.usage != nil {
 		d.status.Usage = e.usage
 	}
-	// a tool whose result never came did not finish
+	// a tool whose result never came did not finish; the hub's sub-agents say themselves when
+	// they end (a sub-agent still at work after the turn is not stopped)
 	for i := range d.items {
-		if t := d.items[i].Tool; t != nil && t.Status == ToolRunning {
+		if t := d.items[i].Tool; t != nil && t.Status == ToolRunning && !IsSubAgentItem(d.items[i].ID) {
 			t.Status = ToolStopped
 			it := d.items[i]
 			d.persistLocked(record{Item: &it})

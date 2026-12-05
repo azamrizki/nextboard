@@ -555,14 +555,88 @@ func (s *Server) serveRemoteRPC(w http.ResponseWriter, r *http.Request, t remote
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	result, rpcErr := s.remoteRPC(r.Context(), t, req)
+	if tok := progressToken(req); tok != nil && req.Method == "tools/call" && strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		s.serveRPCStreamed(w, r, t, req, tok)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.rpcAnswer(r.Context(), t, req))
+}
+
+func (s *Server) rpcAnswer(ctx context.Context, t remoteTarget, req rpcRequest) map[string]any {
+	result, rpcErr := s.remoteRPC(ctx, t, req)
 	out := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 	if rpcErr != nil {
 		out["error"] = rpcErr
 	} else {
 		out["result"] = result
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
+}
+
+// How a long tool call keeps its client waiting (serveRPCStreamed).
+var (
+	rpcStreamAfter   = 5 * time.Second
+	rpcProgressEvery = 20 * time.Second
+)
+
+// progressToken is the token a client gave to hear a call's progress, nil when none.
+func progressToken(req rpcRequest) json.RawMessage {
+	var p struct {
+		Meta struct {
+			ProgressToken json.RawMessage `json:"progressToken"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(req.Params, &p) != nil || len(p.Meta.ProgressToken) == 0 || string(p.Meta.ProgressToken) == "null" {
+		return nil
+	}
+	return p.Meta.ProgressToken
+}
+
+// serveRPCStreamed answers a tool call that may take long (the agent tool's sub-agents work for
+// many minutes): a quick one as JSON, a longer one as an event stream that says it is still at
+// work every rpcProgressEvery, then the answer. Claude Code gives up on a call that says nothing
+// for 5 minutes; a progress notification starts that wait again.
+func (s *Server) serveRPCStreamed(w http.ResponseWriter, r *http.Request, t remoteTarget, req rpcRequest, tok json.RawMessage) {
+	done := make(chan map[string]any, 1)
+	go func() { done <- s.rpcAnswer(r.Context(), t, req) }()
+	select {
+	case out := <-done:
+		writeJSON(w, http.StatusOK, out)
+		return
+	case <-time.After(rpcStreamAfter):
+	}
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	send := func(v any) bool {
+		b, _ := json.Marshal(v)
+		if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", b); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	n := 0
+	progress := func() bool {
+		n++
+		return send(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress",
+			"params": map[string]any{"progressToken": tok, "progress": n, "message": "still working"}})
+	}
+	if !progress() {
+		<-done // nothing reaches the client; the call still runs to its end
+		return
+	}
+	tick := time.NewTicker(rpcProgressEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case out := <-done:
+			send(out)
+			return
+		case <-tick.C:
+			progress()
+		}
+	}
 }
 
 func (s *Server) remoteRPC(ctx context.Context, t remoteTarget, req rpcRequest) (any, map[string]any) {

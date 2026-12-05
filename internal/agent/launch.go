@@ -874,9 +874,11 @@ func planNextCode(a Agent, c *LaunchContext) (contextPlan, bool) {
 			return p, true
 		}
 		if hub != "" {
-			// spawning sub-agents asks nothing (what they do asks); a call lasts as long as they work
+			// spawning sub-agents asks nothing (what they do asks); a call lasts as long as they work,
+			// also when it says nothing for a while (Claude Code gives up after 5 minutes of that; the
+			// hub also sends progress while they work)
 			p.args = append(p.args, "--allowedTools", "mcp__nextboard__agent")
-			p.env = append(p.env, "MCP_TOOL_TIMEOUT=3600000")
+			p.env = append(p.env, "MCP_TOOL_TIMEOUT=3600000", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=3600000")
 		}
 		if c.Remote {
 			// on a server: the local file tools see an empty folder; the work goes through the

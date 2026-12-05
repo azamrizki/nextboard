@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -130,4 +131,74 @@ func TestNextCodeSubAgents(t *testing.T) {
 		t.Fatalf("a token that is gone %v %v", resp, err)
 	}
 	h.do("DELETE", "/api/sessions/"+id, nil, nil)
+}
+
+// A long call of the agent tool keeps the CLI waiting: with a progress token and an event stream
+// accepted, the hub says it is still at work until the reports come (Claude Code gives up on a
+// call that says nothing for 5 minutes).
+func TestNextCodeSubAgentsSayProgress(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	after, every := rpcStreamAfter, rpcProgressEvery
+	rpcStreamAfter, rpcProgressEvery = time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { rpcStreamAfter, rpcProgressEvery = after, every })
+	h := newTestHub(t)
+	h.setup()
+	dir := t.TempDir()
+	t.Setenv("FAKE_DIR", dir)
+	bin := filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte(fakeNextCodeCLI), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.do("PATCH", "/api/settings", map[string]any{"agents": map[string]any{"paths": map[string]any{"local": map[string]any{"claude": bin}}}}, nil)
+	_, in := h.do("POST", "/api/sessions", map[string]any{"agent": "nextcode", "cwd": dir}, nil)
+	id := in["id"].(string)
+	h.waitInfo(id, "ready", func(in map[string]any) bool { return in["agentState"] == "ready" })
+	sess, _ := h.srv.sessions.Get(id)
+	url := strings.TrimSuffix(h.srv.hookURL, "/nb/hook") + "/nb/mcp/" + id
+
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{
+		"name": "agent", "_meta": map[string]any{"progressToken": "tok-1"},
+		"arguments": map[string]any{"tasks": []any{map[string]any{"description": "Look", "prompt": "list the routes"}}}}})
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+sess.HookToken())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("content type %q", ct)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var progress, last float64
+	var answer map[string]any
+	for _, line := range strings.Split(string(raw), "\n") {
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(data), &m); err != nil {
+			t.Fatalf("event %q: %v", data, err)
+		}
+		if m["method"] == "notifications/progress" {
+			p := m["params"].(map[string]any)
+			if p["progressToken"] != "tok-1" || p["progress"].(float64) <= last {
+				t.Fatalf("progress %v", p)
+			}
+			last = p["progress"].(float64)
+			progress++
+			continue
+		}
+		answer = m
+	}
+	if progress == 0 || answer == nil || answer["id"] != float64(7) {
+		t.Fatalf("%v progress events, answer %v:\n%s", progress, answer, raw)
+	}
+	text := answer["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "list the routes") {
+		t.Fatalf("report %q", text)
+	}
 }
