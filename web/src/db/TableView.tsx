@@ -1,6 +1,7 @@
 // A table of an SQL connection (docs/API-db.md; mockups 1, 7 and 8): its rows with filter chips,
 // a raw WHERE, a sort and pages, SmartDB's Ask bar when SmartDB is on; its structure, indexes and
-// relations. Edits in the grid stay pending until Commit (Ctrl S) runs them in one transaction;
+// relations. Cells edit by their column's type (cellType.ts, CellEditor.tsx); edits stay pending
+// until Save (Ctrl S) runs them in one transaction, and a value that does not fit holds Save back;
 // Review SQL shows the statements first. On a phone the rows are a list and a row a sheet.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,8 +11,11 @@ import { Icon, type IconName } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import { dbApi, downloadExport, type RowsRequest } from './api';
+import { boolOf, checkValue, editText, sendValue, specOf, type ColumnSpec } from './cellType';
+import { FieldEditor } from './CellEditor';
 import { useConfirmRunner } from './Confirm';
 import { cellText, DataGrid, isNumType, numText, pillTone, type GridColumn } from './DataGrid';
+import { useFkSources, type FkSource } from './fkLookup';
 import { compactNum } from './Side';
 import { useSchemaRev } from './store';
 import type { Cell, Change, Column, Connection, Filter, ForeignKey, RowsPage, Sort, TableInfo } from './types';
@@ -133,17 +137,46 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
 
   const pk = info?.primaryKey ?? [];
   const fks = useMemo(() => info?.foreignKeys ?? [], [info]);
+  const fkSources = useFkSources(conn.id, database, schema, fks);
+  // each column's editor and checks, by name (a table's own columns, else the result's type)
+  const specs = useMemo(() => {
+    const out = new Map<string, ColumnSpec>();
+    for (const c of info?.columns ?? []) out.set(c.name, specOf(c, c.type, conn.driver));
+    for (const c of page?.columns ?? []) if (!out.has(c.name)) out.set(c.name, specOf(undefined, c.type, conn.driver));
+    return out;
+  }, [info, page, conn.driver]);
   const columns: GridColumn[] = useMemo(() => {
     const byName = new Map((info?.columns ?? []).map((c) => [c.name, c]));
     return (page?.columns ?? []).map((c) => {
       const col = byName.get(c.name);
       const fk = fks.find((f) => f.columns.includes(c.name));
-      return { name: c.name, type: col?.type ?? c.type, sub: subOf(col, fk, c.type), fk: !!fk, key: col?.key, values: col?.values };
+      return { name: c.name, type: col?.type ?? c.type, sub: subOf(col, fk, c.type), fk: !!fk, key: col?.key, values: col?.values, spec: specs.get(c.name), fkSource: fkSources.get(c.name) };
     });
-  }, [page, info, fks]);
+  }, [page, info, fks, specs, fkSources]);
 
   const pending = edits.size + deleted.size + added.length;
   const canEdit = !conn.security.readOnly && pk.length > 0;
+
+  // the values that do not fit their column: an edit, a new row's value, a new row's NOT NULL left
+  // empty; Save waits for them
+  const invalid = useMemo(() => {
+    const out: string[] = [];
+    edits.forEach((set, row) => {
+      if (deleted.has(row)) return;
+      for (const [col, v] of Object.entries(set)) {
+        const sp = specs.get(col);
+        const e = sp && checkValue(sp, v);
+        if (e) out.push(`${col}: ${e}`);
+      }
+    });
+    for (const set of added) {
+      for (const [col, sp] of specs) {
+        const e = col in set ? checkValue(sp, set[col]) : !sp.nullable && !sp.auto && !sp.hasDefault ? 'needs a value (NOT NULL)' : null;
+        if (e) out.push(`${col}: ${e}`);
+      }
+    }
+    return out;
+  }, [edits, deleted, added, specs]);
 
   const keyOf = (row: number): Record<string, unknown> => {
     const out: Record<string, unknown> = {};
@@ -154,12 +187,15 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     return out;
   };
 
+  // values as the database takes them: a date as typed (7/12/2026) goes as 2026-12-07
+  const sent = (set: Record<string, unknown>) => Object.fromEntries(Object.entries(set).map(([k, v]) => [k, sendValue(specs.get(k), v)]));
+
   const changes = (): Change[] => {
     const out: Change[] = [];
     edits.forEach((set, row) => {
-      if (!deleted.has(row)) out.push({ op: 'update', key: keyOf(row), set });
+      if (!deleted.has(row)) out.push({ op: 'update', key: keyOf(row), set: sent(set) });
     });
-    added.forEach((set) => out.push({ op: 'insert', set }));
+    added.forEach((set) => out.push({ op: 'insert', set: sent(set) }));
     deleted.forEach((row) => out.push({ op: 'delete', key: keyOf(row) }));
     return out;
   };
@@ -182,10 +218,14 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   // from Review SQL the owner has seen the statements: no second question
   const commit = useCallback(
     async (reviewed = false) => {
+      if (invalid.length) {
+        toast.error(`${invalid.length} value${invalid.length === 1 ? '' : 's'} to fix first: ${invalid[0]}`);
+        return;
+      }
       try {
         const r = await run((a) => dbApi.apply(conn.id, { database, schema, table, changes: changes(), confirmed: reviewed || a.confirmed }));
         if (!r) return;
-        toast.success(`${r.sql.length} change${r.sql.length === 1 ? '' : 's'} committed`);
+        toast.success(`${r.sql.length} change${r.sql.length === 1 ? '' : 's'} saved`);
         discard();
         setReview(null);
         void load();
@@ -195,10 +235,10 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     },
     // the changes are read when it runs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conn.id, database, schema, table, edits, deleted, added, run, load],
+    [conn.id, database, schema, table, edits, deleted, added, run, load, invalid],
   );
 
-  // Ctrl S commits, as the mockup's button says
+  // Ctrl S saves, as the button says
   useEffect(() => {
     if (!pending) return;
     const key = (e: KeyboardEvent) => {
@@ -211,12 +251,18 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     return () => window.removeEventListener('keydown', key);
   }, [pending, commit]);
 
-  const onEdit = (row: number, col: string, value: string | null) => {
+  const onEdit = (row: number, col: string, value: unknown) => {
     const orig = page?.rows[row][page.columns.findIndex((c) => c.name === col)];
     const next = new Map(edits);
     const e = { ...(next.get(row) ?? {}) };
-    if (value !== null && cellText(orig) === value && orig !== null) delete e[col];
-    else if (value === null && orig === null) delete e[col];
+    // back to what the row holds: no edit
+    const same =
+      value === null || orig === null || orig === undefined
+        ? value === null && orig === null
+        : specs.get(col)?.kind === 'bool'
+          ? boolOf(orig) === boolOf(value)
+          : editText(orig) === editText(value) && typeof orig !== 'object';
+    if (same) delete e[col];
     else e[col] = value;
     if (Object.keys(e).length) next.set(row, e);
     else next.delete(row);
@@ -281,6 +327,8 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
         row={selectedRow}
         pkValue={pk.length ? cellText(selectedRow[page.columns.findIndex((c) => c.name === pk[0])]) : String((selected ?? 0) + offset + 1)}
         edits={edits.get(selected!) ?? {}}
+        specs={specs}
+        fkSources={fkSources}
         editable={canEdit}
         deleted={deleted.has(selected!)}
         sheet={compact}
@@ -429,6 +477,13 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                 onOpenRow={() => setDetail(true)}
                 onEdit={(r, c, v) => onEdit(r, c, v)}
                 onEditAdded={(i, col, v) => setAdded(added.map((r, j) => (j === i ? { ...r, [col]: v } : r)))}
+                onToggleDelete={(row) => {
+                  const next = new Set(deleted);
+                  if (next.has(row)) next.delete(row);
+                  else next.add(row);
+                  setDeleted(next);
+                }}
+                onRemoveAdded={(i) => setAdded(added.filter((_, j) => j !== i))}
                 onFk={onOpenTable ? followFk : undefined}
                 sort={sort}
                 onSort={toggleSort}
@@ -451,8 +506,14 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                 <Button size="sm" variant="ghost" onClick={discard}>
                   Discard
                 </Button>
-                <Button size="sm" variant="primary" icon="check" onClick={() => void commit()}>
-                  Commit {!compact && <kbd className="db-kbd">Ctrl S</kbd>}
+                {invalid.length > 0 && (
+                  <span className="db-bad-n" title={invalid.slice(0, 8).join('\n')}>
+                    <Icon name="alertCircle" />
+                    {invalid.length} invalid value{invalid.length === 1 ? '' : 's'}
+                  </span>
+                )}
+                <Button size="sm" variant="primary" icon="check" disabled={invalid.length > 0} title={invalid.length ? 'Fix the red values first' : undefined} onClick={() => void commit()}>
+                  Save {!compact && <kbd className="db-kbd">Ctrl S</kbd>}
                 </Button>
               </>
             ) : (
@@ -473,8 +534,8 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
       {view === 'relations' && info && <Relations info={info} onOpen={onOpenTable} />}
 
       {review && (
-        <Modal title="What Commit runs" icon="eye" size="md" onClose={() => setReview(null)}
-          footer={<><Button variant="ghost" onClick={() => setReview(null)}>Close</Button><Button variant="primary" icon="check" onClick={() => void commit(true)}>Commit</Button></>}>
+        <Modal title="What Save runs" icon="eye" size="md" onClose={() => setReview(null)}
+          footer={<><Button variant="ghost" onClick={() => setReview(null)}>Close</Button><Button variant="primary" icon="check" disabled={invalid.length > 0} onClick={() => void commit(true)}>Save</Button></>}>
           <p className="db-dlg-note">In one transaction; an UPDATE or DELETE that would touch other than one row rolls all of it back.</p>
           <pre className="db-sql-preview">{review.join(';\n') + ';'}</pre>
         </Modal>
@@ -579,10 +640,12 @@ function RowDetail(p: {
   row: Cell[];
   pkValue: string;
   edits: Record<string, unknown>;
+  specs: Map<string, ColumnSpec>;
+  fkSources: Map<string, FkSource>;
   editable: boolean;
   deleted: boolean;
   sheet?: boolean;
-  onEdit: (col: string, v: string | null) => void;
+  onEdit: (col: string, v: unknown) => void;
   onDelete: () => void;
   onFollow: (col: string) => void;
   onReferenced: (fk: ForeignKey) => void;
@@ -599,32 +662,29 @@ function RowDetail(p: {
         const edited = name in p.edits;
         const v = edited ? p.edits[name] : p.row[i];
         const fk = fks.find((f) => f.columns.includes(name));
+        const spec = p.specs.get(name);
         return (
           <div key={name} className="db-field">
-            <label className="db-field-l" htmlFor={`dbf-${name}`}>
-              {name} {!p.sheet && <small>{c ? shortType(c.type) : ''}</small>}
+            <label className="db-field-l" id={`dbf-${name}-l`} htmlFor={`dbf-${name}`}>
+              {name} {!p.sheet && <small>{c ? `${shortType(c.type)}${c.valuesFrom === 'check' ? ' · check' : ''}` : ''}</small>}
               {edited && <span className="db-edited">edited</span>}
-              {canEdit && c?.nullable && v !== null && (
+              {canEdit && c?.nullable && v !== null && spec?.kind !== 'bool' && spec?.kind !== 'readonly' && (
                 <button type="button" className="db-link-btn" onClick={() => p.onEdit(name, null)}>
                   NULL
                 </button>
               )}
             </label>
-            {c?.values?.length && canEdit ? (
-              <select id={`dbf-${name}`} className={`db-field-in ${edited ? 'is-edited' : ''}`} value={v === null ? '' : cellText(v)} onChange={(e) => p.onEdit(name, e.target.value)}>
-                {c.nullable && <option value="">NULL</option>}
-                {c.values.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            ) : (
-              <input
+            {spec && (
+              <FieldEditor
+                key={`${p.pkValue}:${name}`}
                 id={`dbf-${name}`}
-                className={`db-field-in ${edited ? 'is-edited' : ''} ${v === null ? 'is-null' : ''}`}
-                value={v === null ? '' : cellText(v)}
-                placeholder={v === null ? 'NULL' : ''}
-                readOnly={!canEdit}
-                onChange={(e) => p.onEdit(name, e.target.value)}
+                spec={spec}
+                value={v}
+                edited={edited}
+                readOnly={!canEdit || spec.kind === 'readonly'}
+                native={p.sheet}
+                fk={p.fkSources.get(name)}
+                onChange={(x) => p.onEdit(name, x)}
               />
             )}
             {edited && <span className="db-was">was {cellText(p.row[i])}</span>}

@@ -121,6 +121,18 @@ func TestRealSQL(t *testing.T) {
 			if strings.Join(status.Values, ",") != "pending,paid,refunded" {
 				t.Errorf("enum values %v", status.Values)
 			}
+			// Laravel's enum() on PostgreSQL: a varchar with a CHECK that lists the values
+			mustRun(t, e, "DROP TABLE IF EXISTS kinds")
+			mustRun(t, e, "CREATE TABLE kinds (id bigint PRIMARY KEY, kind varchar(255) NOT NULL, CONSTRAINT kinds_kind_check CHECK (kind IN ('small', 'it''s big')))")
+			e.Forget()
+			kinds, err := e.Table(ctx, sc.Current, "kinds")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if k := kinds.Columns[1]; strings.Join(k.Values, ",") != "small,it's big" || k.ValuesFrom != "check" {
+				t.Errorf("check values %+v", k)
+			}
+			mustRun(t, e, "DROP TABLE kinds")
 			users, _ := e.Table(ctx, sc.Current, "users")
 			if len(users.ReferencedBy) != 1 || users.ReferencedBy[0].RefTable != "orders" {
 				t.Errorf("users referenced by %+v", users.ReferencedBy)

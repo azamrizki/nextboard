@@ -1,0 +1,440 @@
+/* The editors of a cell and of a row's field (mockup db-table-editor): a value that does not fit is
+   red, a boolean a check box, a date a calendar, an enum a list, JSON a bigger box. */
+
+/* the grid */
+.db-grid-td.is-bad {
+  background: color-mix(in srgb, var(--db-err) 15%, transparent) !important;
+  box-shadow: inset 0 0 0 1px var(--db-err);
+  color: var(--db-err);
+}
+.db-grid-td.k-bool {
+  display: flex;
+  align-items: center;
+}
+.db-bool {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1.5px solid var(--text-3);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.db-bool:disabled {
+  cursor: default;
+}
+.db-bool.is-on {
+  border-color: var(--db-info);
+  background: var(--db-info);
+}
+.db-bool.is-on::after {
+  content: '';
+  width: 7px;
+  height: 3.5px;
+  border: 2px solid var(--code-bg);
+  border-top: 0;
+  border-right: 0;
+  transform: translate(0, -1px) rotate(-45deg);
+}
+.db-bool.is-null {
+  border-style: dashed;
+  cursor: default;
+}
+.db-grid-row.is-del .db-grid-td {
+  background: color-mix(in srgb, var(--db-err) 12%, transparent);
+}
+.db-cell-editor {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  outline: 1.5px solid var(--db-info);
+  outline-offset: -1.5px;
+  background: var(--surface-input-focus);
+}
+.db-cell-editor.is-bad {
+  outline-color: var(--db-err);
+}
+.db-cell-editor .db-cell-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  outline: 0;
+  background: transparent;
+}
+.db-cell-count,
+.db-field-count {
+  flex: none;
+  padding: 0 6px;
+  color: var(--text-3);
+  font: 10.5px var(--font-mono);
+}
+.db-cell-count.is-over,
+.db-field-count.is-over {
+  color: var(--db-err);
+}
+.db-cell-tool,
+.db-field-tool {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.db-cell-tool:hover,
+.db-field-tool:hover:not(:disabled) {
+  color: var(--db-info);
+}
+.db-cell-tool svg,
+.db-field-tool svg,
+.db-cell-ico {
+  width: 14px;
+  height: 14px;
+}
+.db-cell-ico {
+  flex: none;
+  margin-right: 7px;
+  color: var(--text-3);
+}
+.db-cell-ghost {
+  padding: 0 9px;
+  color: var(--text-3);
+}
+
+/* panels under a cell */
+.db-float {
+  position: fixed;
+  z-index: 1200;
+  border: 1px solid var(--db-line-2);
+  border-radius: 12px;
+  background: var(--db-pop);
+  box-shadow: var(--e-3);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.db-float.db-cell-err {
+  max-width: 360px;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--db-err) 88%, #000);
+  color: #fff;
+  font-size: 12px;
+}
+.db-cell-err-in,
+.db-field-err {
+  color: var(--db-err);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.db-pick {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.db-pick-f {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.db-mini-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 7px;
+  background: var(--db-hover);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.db-mini-btn.is-pri {
+  border-color: transparent;
+  background: var(--db-info);
+  color: var(--code-bg);
+  font-weight: 600;
+}
+
+/* the calendar */
+.db-cal {
+  width: 252px;
+}
+.db-cal-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.db-cal-h b {
+  flex: 1;
+  text-align: center;
+  font-weight: 600;
+}
+.db-cal-h button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.db-cal-h button:hover {
+  background: var(--db-hover);
+}
+.db-cal-h svg {
+  width: 15px;
+  height: 15px;
+}
+.db-cal-g {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+.db-cal-w {
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 20px;
+}
+.db-cal-g button {
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.db-cal-g button:hover {
+  background: var(--db-hover);
+}
+.db-cal-g button.is-out {
+  color: var(--text-3);
+  opacity: 0.55;
+}
+.db-cal-g button.is-today {
+  box-shadow: inset 0 0 0 1px var(--db-line-2);
+}
+.db-cal-g button.is-on {
+  background: var(--db-info);
+  color: var(--code-bg);
+  font-weight: 600;
+}
+.db-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--db-hair);
+  font-family: var(--font-mono);
+}
+.db-time > svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: var(--text-3);
+}
+.db-time-box {
+  width: 38px;
+  height: 28px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 7px;
+  background: var(--db-hover);
+  color: var(--text);
+  font: 13px var(--font-mono);
+  text-align: center;
+}
+.db-time-box:focus {
+  outline: none;
+  border-color: var(--db-info);
+}
+
+/* a list of values or rows */
+.db-opts {
+  gap: 1px;
+  min-width: 200px;
+  max-width: 360px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.db-opts > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.db-opts > button.is-hi {
+  background: var(--db-hover);
+}
+.db-opts > .db-field-in {
+  margin-bottom: 4px;
+}
+.db-opt-l {
+  color: var(--text-2);
+}
+.db-opt-on {
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  color: var(--db-info);
+}
+.db-opt-null {
+  color: var(--text-3) !important;
+  font-style: italic !important;
+}
+.db-opt-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 9px;
+}
+.db-fk-foot {
+  display: grid;
+  gap: 4px;
+  padding: 6px 9px 4px;
+  margin-top: 2px;
+  border-top: 1px solid var(--db-hair);
+  font-size: 11.5px;
+}
+.db-fk-show {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+}
+.db-fk-show select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 6px;
+  background: var(--db-hover);
+  color: var(--text);
+  font: 11.5px var(--font-ui);
+}
+.db-dim {
+  color: var(--text-3);
+}
+
+/* JSON and long text */
+.db-bigtext {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.db-bigtext-in {
+  width: 100%;
+  min-height: 110px;
+  padding: 8px 10px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 9px;
+  background: var(--db-hover);
+  color: var(--text);
+  font: 12px/1.55 var(--font-mono);
+  resize: vertical;
+}
+.db-bigtext-in:focus {
+  outline: none;
+  border-color: var(--db-info);
+}
+.db-bigtext-in.is-bad {
+  border-color: var(--db-err);
+}
+
+/* a row's form */
+.db-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.db-field-wrap > .db-field-in {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.db-field-wrap > .db-field-count,
+.db-field-wrap > .db-field-tool,
+.db-field-wrap > .db-field-fk {
+  position: absolute;
+  right: 4px;
+}
+.db-field-wrap > .db-field-tool {
+  height: 28px;
+}
+.db-field-wrap > .db-field-tool ~ .db-field-count,
+.db-field-wrap:has(.db-field-tool) > .db-field-count {
+  right: 30px;
+}
+.db-field-fk {
+  max-width: 50%;
+  right: 30px !important;
+  color: var(--text-2);
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.db-field-in.is-bad {
+  border-color: var(--db-err);
+  background: color-mix(in srgb, var(--db-err) 9%, transparent);
+}
+.db-field-area {
+  height: auto;
+  min-height: 56px;
+  padding: 6px 8px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.db-tri {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--db-line);
+  border-radius: 8px;
+  background: var(--db-hover);
+}
+.db-tri button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+.db-tri button.is-on {
+  background: var(--db-line-2);
+  color: var(--text);
+  font-weight: 500;
+}
+.db-bad-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--db-err);
+  font-size: 12px;
+  font-weight: 500;
+}
+.db-bad-n svg {
+  width: 14px;
+  height: 14px;
+}

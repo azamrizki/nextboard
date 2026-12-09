@@ -209,9 +209,9 @@ test('a table: rows, a filter, an edit committed, a foreign key followed', async
   await page.keyboard.press('Enter');
   await expect(foot).toContainText('1 change');
   await foot.getByRole('button', { name: 'Review SQL' }).click();
-  const review = page.getByRole('dialog', { name: 'What Commit runs' });
+  const review = page.getByRole('dialog', { name: 'What Save runs' });
   await expect(review).toContainText(/UPDATE .*orders.* SET .*status.* = 'shipped' WHERE .*id.* = \d+/);
-  await review.getByRole('button', { name: 'Commit' }).click();
+  await review.getByRole('button', { name: 'Save' }).click();
   await expect(review).toBeHidden();
   await expect(foot).toContainText('of 83');
 
@@ -220,6 +220,102 @@ test('a table: rows, a filter, an edit committed, a foreign key followed', async
   await expect(obj(page).locator('.db-tbar-meta')).toContainText('customers');
   await expect(obj(page).locator('.db-foot')).toContainText('of 1');
   await expect(obj(page).locator('.db-fchip')).toContainText(/id\s*=\s*\d+/);
+});
+
+test('cells edit by their type: a whole number, a calendar, a CHECK list, a check box; Delete and Ctrl Delete', async ({ page, hub }, info) => {
+  test.skip(info.project.name === 'phone', 'desktop');
+  test.setTimeout(90_000);
+  const db = freshShop();
+  psql(
+    db,
+    `CREATE TABLE items (id serial PRIMARY KEY, qty int NOT NULL, due date, kind varchar(20) NOT NULL DEFAULT 'small' CHECK (kind IN ('small', 'big')), done boolean NOT NULL DEFAULT false, note varchar(5));
+     INSERT INTO items (qty, due, kind, note) VALUES (1, '2026-03-10', 'small', 'alpha'), (2, NULL, 'small', 'beta'), (3, '2026-04-01', 'big', 'gamma');`,
+  );
+  const p = await hub.project('DB typed cells');
+  await pgConnection(hub, p.id, 'typed-pg', db);
+  const ws = await openDatabases(page, p.id);
+  await ws.getByRole('button', { name: /^typed-pg/ }).click();
+  const tree = ws.getByRole('tree', { name: 'typed-pg schema' });
+  await tree.getByRole('button', { name: /^items/ }).click({ timeout: 20_000 });
+
+  const tab = obj(page);
+  const foot = tab.locator('.db-foot');
+  const grid = tab.getByRole('grid', { name: 'items rows' });
+  await expect(foot).toContainText('of 3', { timeout: 15_000 });
+  const cols = await grid.locator('.db-grid-th').evaluateAll((ths) => ths.map((th) => th.querySelector('.db-grid-th-name')?.textContent?.trim() ?? ''));
+  // rows by their note as loaded (a note emptied later keeps its row)
+  const order = await grid.locator('.db-grid-row').evaluateAll((rs) => rs.map((r) => r.textContent ?? ''));
+  const rowOf = (note: string) => grid.locator('.db-grid-row').nth(order.findIndex((t) => t.includes(note)));
+  const cell = (note: string, col: string) => rowOf(note).locator('.db-grid-td').nth(cols.indexOf(col));
+
+  // a whole number: letters are not typed in; one pasted in shows red and holds Save back
+  await cell('alpha', 'qty').click();
+  await page.keyboard.type('12a');
+  await expect(grid.getByRole('textbox', { name: /^qty/ })).toHaveValue('12');
+  await page.keyboard.press('Enter');
+  await expect(cell('alpha', 'qty')).toHaveText('12');
+  await cell('alpha', 'qty').dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('7x');
+  await expect(page.locator('.db-float.db-cell-err')).toContainText('not a whole number');
+  await page.keyboard.press('Enter');
+  await expect(cell('alpha', 'qty')).toHaveClass(/is-bad/);
+  await expect(foot).toContainText('1 invalid value');
+  await expect(foot.getByRole('button', { name: /^Save/ })).toBeDisabled();
+  await cell('alpha', 'qty').dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('7');
+  await page.keyboard.press('Enter');
+  await expect(foot).not.toContainText('invalid');
+
+  // a date from the calendar
+  await cell('alpha', 'due').dblclick();
+  const month = page.getByRole('grid', { name: 'March 2026' });
+  await expect(month).toBeVisible();
+  await shot(page, 'calendar');
+  await month.getByRole('gridcell', { name: '2026-03-21' }).click();
+  await expect(cell('alpha', 'due')).toHaveText('2026-03-21');
+
+  // a varchar whose CHECK lists its values: a list to pick from
+  await cell('beta', 'kind').dblclick();
+  const list = page.getByRole('listbox', { name: /kind/ });
+  await expect(list.getByRole('option')).toHaveText(['small', 'big']);
+  await list.getByRole('option', { name: 'big' }).click();
+  await expect(cell('beta', 'kind')).toHaveText('big');
+
+  // a boolean flips with a click; Delete empties a cell; Ctrl Delete marks a row to go
+  await cell('beta', 'done').getByRole('checkbox').click();
+  await expect(cell('beta', 'done').getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+  await cell('beta', 'note').click();
+  await page.keyboard.press('Delete');
+  await expect(cell('beta', 'note')).toHaveText('NULL');
+  await cell('gamma', 'qty').click();
+  await page.keyboard.press('ControlOrMeta+Delete');
+  await expect(rowOf('gamma')).toHaveClass(/is-del/);
+  await expect(foot).toContainText('1 deleted');
+  await shot(page, 'typed');
+
+  await foot.getByRole('button', { name: 'Review SQL' }).click();
+  const review = page.getByRole('dialog', { name: 'What Save runs' });
+  await expect(review).toContainText(/SET .*due.* = '2026-03-21'/);
+  await expect(review).toContainText(/SET .*done.* = TRUE.*kind.* = 'big'.*note.* = NULL/);
+  await expect(review).toContainText(/DELETE FROM .*items/);
+  await review.getByRole('button', { name: 'Save' }).click();
+  await expect(review).toBeHidden();
+  await expect(foot).toContainText('of 2');
+  // the row's form: the same editors, a list for the CHECK, a calendar for the date
+  await tab.getByRole('button', { name: 'Open row 1' }).click();
+  const form = tab.getByRole('complementary', { name: 'The row' });
+  await expect(form.getByRole('combobox', { name: /^kind/ })).toHaveValue('small');
+  await form.getByLabel(/^qty/).fill('8b');
+  await expect(form.locator('.db-field-err')).toContainText('not a whole number');
+  await form.getByRole('button', { name: 'Pick a date' }).click();
+  await expect(page.getByRole('grid', { name: 'March 2026' })).toBeVisible();
+  await shot(page, 'row');
+  await page.keyboard.press('Escape');
+  await form.getByLabel(/^qty/).fill('7');
+  await expect(foot).not.toContainText('change');
+  expect(psql(db, "SELECT concat_ws(' ', qty, coalesce(due::text, 'NULL'), kind, done, coalesce(note, 'NULL')) FROM items ORDER BY id")).toBe('7 2026-03-21 small f alpha\n2 NULL big t NULL');
 });
 
 test('the SQL editor: results, a chart, and a DELETE without WHERE rolled back', async ({ page, hub }, info) => {

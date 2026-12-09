@@ -1,10 +1,15 @@
 // The grid of the database browser (mockup 1): a table's rows or a query's result. Rows are
 // windowed, so a page of thousands scrolls smoothly. Values read by their kind: numbers right and
 // grouped, text in the string colour, a foreign key in blue that opens its row, an enum as a pill,
-// NULL quiet. In a table view cells edit in place (double-click or Enter); edits stay pending,
-// coloured, until the view commits them.
+// NULL quiet. In a table view cells edit in place (double-click, Enter, or just typing) with an
+// editor by the column's type (CellEditor); edits stay pending, coloured, until the view saves
+// them; a value that does not fit its column shows red. Delete empties a cell, Ctrl Delete marks
+// the row to be deleted on Save.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type ReactNode } from 'react';
+import { boolOf, checkValue, keyFits, type ColumnSpec } from './cellType';
+import { CellEditor, type Move } from './CellEditor';
+import type { FkSource } from './fkLookup';
 import type { Cell } from './types';
 
 export interface GridColumn {
@@ -17,6 +22,10 @@ export interface GridColumn {
   key?: string;
   /** an enum's values: its cells are pills */
   values?: string[];
+  /** how its cells edit and what they accept (a table's columns) */
+  spec?: ColumnSpec;
+  /** a foreign key's lookup */
+  fkSource?: FkSource;
 }
 
 export interface GridProps {
@@ -34,8 +43,12 @@ export interface GridProps {
   onSelect?: (row: number) => void;
   /** the row's number clicked (or Space): its detail */
   onOpenRow?: (row: number) => void;
-  onEdit?: (row: number, column: string, value: string) => void;
-  onEditAdded?: (i: number, column: string, value: string) => void;
+  onEdit?: (row: number, column: string, value: unknown) => void;
+  onEditAdded?: (i: number, column: string, value: unknown) => void;
+  /** Ctrl Delete on a row: marked to be deleted on Save (again: kept) */
+  onToggleDelete?: (row: number) => void;
+  /** Ctrl Delete on a new row: it goes */
+  onRemoveAdded?: (i: number) => void;
   onFk?: (column: string, value: Cell) => void;
   sort?: { column: string; desc?: boolean }[];
   onSort?: (column: string) => void;
@@ -120,7 +133,7 @@ export function DataGrid(p: GridProps) {
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(400);
   const [cur, setCur] = useState<{ r: number; c: number } | null>(null);
-  const [editing, setEditing] = useState<{ r: number; c: number; v: string } | null>(null);
+  const [editing, setEditing] = useState<{ r: number; c: number; typed?: string } | null>(null);
   const added = p.added ?? [];
   const widths = useMemo(() => p.columns.map((c, i) => widthOf(c, p.rows, i)), [p.columns, p.rows]);
   const total = added.length + p.rows.length;
@@ -145,34 +158,81 @@ export function DataGrid(p: GridProps) {
     return p.rows[row]?.[c];
   };
 
-  const startEdit = (r: number, c: number) => {
-    if (!p.editable) return;
-    if (r >= added.length && p.deleted?.has(r - added.length)) return;
-    const v = valueAt(r, c);
-    setEditing({ r, c, v: v === null || v === undefined ? '' : cellText(v) });
+  const canEditCell = (r: number, c: number) => p.editable && !(r >= added.length && p.deleted?.has(r - added.length)) && p.columns[c]?.spec?.kind !== 'readonly';
+
+  const put = (r: number, c: number, v: unknown) => {
+    const col = p.columns[c].name;
+    if (r < added.length) p.onEditAdded?.(r, col, v);
+    else p.onEdit?.(r - added.length, col, v);
   };
 
-  const commit = () => {
+  const startEdit = (r: number, c: number, typed?: string) => {
+    if (!canEditCell(r, c)) return;
+    const spec = p.columns[c].spec;
+    // a boolean flips: false → true → NULL (when it may be) → false
+    if (spec?.kind === 'bool') {
+      if (typed !== undefined && typed !== ' ') return;
+      const v = valueAt(r, c);
+      const b = v === undefined ? null : boolOf(v);
+      put(r, c, b === false ? true : b === true && spec.nullable ? null : false);
+      return;
+    }
+    setEditing({ r, c, typed });
+  };
+
+  const scrollTo = (r: number) => {
+    const el = box.current;
+    if (!el) return;
+    if (r * ROW_H < el.scrollTop) el.scrollTop = r * ROW_H;
+    if ((r + 2) * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = (r + 2) * ROW_H - el.clientHeight;
+  };
+
+  const done = (value: unknown, move: Move) => {
     if (!editing) return;
-    const col = p.columns[editing.c].name;
-    if (editing.r < added.length) p.onEditAdded?.(editing.r, col, editing.v);
-    else p.onEdit?.(editing.r - added.length, col, editing.v);
+    const { r, c } = editing;
+    if (value !== undefined) put(r, c, value);
     setEditing(null);
+    if (move) {
+      const nr = Math.max(0, Math.min(total - 1, r + (move === 'down' ? 1 : move === 'up' ? -1 : 0)));
+      const nc = Math.max(0, Math.min(p.columns.length - 1, c + (move === 'right' ? 1 : move === 'left' ? -1 : 0)));
+      setCur({ r: nr, c: nc });
+      if (nr >= added.length) p.onSelect?.(nr - added.length);
+      scrollTo(nr);
+    }
     box.current?.focus();
   };
 
   const onKey = (e: RKeyboardEvent) => {
     if (editing || !cur) return;
+    const spec = p.columns[cur.c]?.spec;
+    // Ctrl Delete (⌘ Backspace on a Mac): the row is marked to go on Save, or a new one goes
+    if ((e.key === 'Delete' && (e.ctrlKey || e.metaKey)) || (e.key === 'Backspace' && e.metaKey)) {
+      if (!p.editable) return;
+      e.preventDefault();
+      if (cur.r < added.length) p.onRemoveAdded?.(cur.r);
+      else p.onToggleDelete?.(cur.r - added.length);
+      return;
+    }
+    // Delete empties the cell: NULL when the column takes it, else an empty text
+    if (e.key === 'Delete' || (e.key === 'Backspace' && !e.ctrlKey)) {
+      if (!canEditCell(cur.r, cur.c)) return;
+      e.preventDefault();
+      put(cur.r, cur.c, !spec || spec.nullable ? null : spec.kind === 'bool' ? false : '');
+      return;
+    }
+    // typing on a cell starts its editor with that key
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ' && p.editable) {
+      if (spec && !keyFits(spec, e.key)) return;
+      e.preventDefault();
+      startEdit(cur.r, cur.c, e.key);
+      return;
+    }
     const move = (dr: number, dc: number) => {
       const r = Math.max(0, Math.min(total - 1, cur.r + dr));
       const c = Math.max(0, Math.min(p.columns.length - 1, cur.c + dc));
       setCur({ r, c });
       if (r >= added.length) p.onSelect?.(r - added.length);
-      const el = box.current;
-      if (el) {
-        if (r * ROW_H < el.scrollTop) el.scrollTop = r * ROW_H;
-        if ((r + 2) * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = (r + 2) * ROW_H - el.clientHeight;
-      }
+      scrollTo(r);
     };
     switch (e.key) {
       case 'ArrowDown':
@@ -192,7 +252,8 @@ export function DataGrid(p: GridProps) {
         startEdit(cur.r, cur.c);
         break;
       case ' ':
-        if (cur.r >= added.length) p.onOpenRow?.(cur.r - added.length);
+        if (spec?.kind === 'bool' && p.editable) startEdit(cur.r, cur.c, ' ');
+        else if (cur.r >= added.length) p.onOpenRow?.(cur.r - added.length);
         break;
       case 'c':
         if (e.ctrlKey || e.metaKey) void navigator.clipboard?.writeText(cellText(valueAt(cur.r, cur.c))).catch(() => undefined);
@@ -251,29 +312,34 @@ export function DataGrid(p: GridProps) {
                   const v = valueAt(r, i);
                   const isEdited = !!edits && c.name in edits;
                   const isCur = cur?.r === r && cur?.c === i;
-                  if (editing && editing.r === r && editing.c === i) {
+                  if (editing && editing.r === r && editing.c === i && c.spec) {
                     return (
                       <div key={i} className="db-grid-td is-editing" role="gridcell" style={{ width: widths[i] }}>
-                        <input
-                          className="db-cell-input"
-                          autoFocus
-                          value={editing.v}
+                        <CellEditor spec={c.spec} initial={v} typed={editing.typed} fk={c.fkSource} label={`${c.name}, row ${r + 1}`} onDone={done} />
+                      </div>
+                    );
+                  }
+                  // a new row's cell not set: the database's default, its own key, or NULL
+                  const unset = isAdded && !(c.name in added[r]);
+                  const bad = c.spec && (isEdited || (isAdded && !unset)) ? checkValue(c.spec, v) : isAdded && unset && c.spec && !c.spec.nullable && !c.spec.auto && !c.spec.hasDefault ? 'needs a value (NOT NULL)' : null;
+                  if (c.spec?.kind === 'bool' && v !== null && v !== undefined && !unset) {
+                    const b = boolOf(v);
+                    return (
+                      <div key={i} role="gridcell" className={`db-grid-td k-bool ${isEdited ? 'is-edited' : ''} ${isCur ? 'is-cur' : ''}`} style={{ width: widths[i] }} onMouseDown={() => setCur({ r, c: i })}>
+                        <button
+                          type="button"
+                          className={`db-bool ${b ? 'is-on' : ''}`}
+                          role="checkbox"
+                          aria-checked={!!b}
                           aria-label={`${c.name}, row ${r + 1}`}
-                          onChange={(e) => setEditing({ ...editing, v: e.target.value })}
-                          onBlur={commit}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === 'Enter') commit();
-                            if (e.key === 'Escape') {
-                              setEditing(null);
-                              box.current?.focus();
-                            }
-                          }}
+                          tabIndex={-1}
+                          disabled={!canEditCell(r, i)}
+                          onClick={(e) => (e.stopPropagation(), startEdit(r, i, ' '))}
                         />
                       </div>
                     );
                   }
-                  const kind = isAdded && v === null ? 'null' : cellKind(v, c);
+                  const kind = isAdded && (v === null || unset) ? 'null' : cellKind(v, c);
                   const text = cellText(v);
                   // amounts grouped; a key (an id) as it is
                   let content: ReactNode = kind === 'num' && c.key !== 'PRI' && !/^(id|.*_id)$/i.test(c.name) ? numText(v) : text;
@@ -288,13 +354,22 @@ export function DataGrid(p: GridProps) {
                     <div
                       key={i}
                       role="gridcell"
-                      className={`db-grid-td k-${kind} ${isEdited ? 'is-edited' : ''} ${isCur ? 'is-cur' : ''}`}
+                      className={`db-grid-td k-${kind} ${isEdited ? 'is-edited' : ''} ${isCur ? 'is-cur' : ''} ${bad ? 'is-bad' : ''} ${c.spec?.kind === 'bool' ? 'k-bool' : ''}`}
                       style={{ width: widths[i] }}
-                      title={text.length > 40 ? text.slice(0, 2000) : undefined}
+                      title={bad ?? (text.length > 40 ? text.slice(0, 2000) : undefined)}
+                      aria-invalid={bad ? true : undefined}
                       onMouseDown={() => setCur({ r, c: i })}
                       onDoubleClick={() => startEdit(r, i)}
                     >
-                      {isAdded && v === null && c.key === 'PRI' ? <span className="db-auto">auto</span> : content}
+                      {unset && (c.spec?.auto || (!c.spec && c.key === 'PRI')) ? (
+                        <span className="db-auto">auto</span>
+                      ) : unset && c.spec?.hasDefault ? (
+                        <span className="db-auto">default</span>
+                      ) : c.spec?.kind === 'bool' && (v === null || unset) ? (
+                        <span className="db-bool is-null" role="checkbox" aria-checked="mixed" aria-label={`${c.name}, row ${r + 1}: NULL`} />
+                      ) : (
+                        content
+                      )}
                       {typeof v === 'object' && v !== null && '$cut' in (v as object) && <span className="db-cut">…</span>}
                     </div>
                   );

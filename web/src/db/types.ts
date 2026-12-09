@@ -186,7 +186,10 @@ export interface Column {
   key?: string;
   extra?: string;
   comment?: string;
+  /** an enum's values, or the ones a CHECK (… IN (…)) lists for a text column */
   values?: string[];
+  /** "check": values came from a CHECK */
+  valuesFrom?: string;
 }
 
 export interface Index {

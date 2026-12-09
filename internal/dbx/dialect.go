@@ -53,8 +53,10 @@ type Column struct {
 	Key      string  `json:"key,omitempty"` // PRI, UNI, MUL
 	Extra    string  `json:"extra,omitempty"`
 	Comment  string  `json:"comment,omitempty"`
-	// Enum values, for an enum column
+	// Enum values, for an enum column, or the ones a CHECK lists for a text column
 	Values []string `json:"values,omitempty"`
+	// ValuesFrom: "check" when a CHECK (… IN (…)) gave the values
+	ValuesFrom string `json:"valuesFrom,omitempty"`
 }
 
 // Index of a table.
@@ -265,6 +267,14 @@ func (d myDialect) table(ctx context.Context, q querier, schema, name string) (*
 	rows.Close()
 	if len(t.Columns) == 0 {
 		return nil, fmt.Errorf("%w: no table %s.%s", ErrNotFound, schema, name)
+	}
+	// MySQL 8.0.16+ and MariaDB keep CHECKs (older servers: no such table, no values)
+	if rows, err := q.QueryContext(ctx, "SELECT cc.CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS cc JOIN information_schema.TABLE_CONSTRAINTS tc ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME WHERE tc.CONSTRAINT_TYPE = 'CHECK' AND tc.TABLE_SCHEMA = ? AND tc.TABLE_NAME = ?", schema, name); err == nil {
+		defs := scanStrings(rows)
+		for i, d := range defs {
+			defs[i] = myCheckClause(d)
+		}
+		applyChecks(t.Columns, defs)
 	}
 	rows, err = q.QueryContext(ctx, "SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME, INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX", schema, name)
 	if err == nil {
@@ -523,6 +533,9 @@ func (d pgDialect) table(ctx context.Context, q querier, schema, name string) (*
 	rows.Close()
 	if len(t.Columns) == 0 {
 		return nil, fmt.Errorf("%w: no table %s.%s", ErrNotFound, schema, name)
+	}
+	if rows, err := q.QueryContext(ctx, "SELECT pg_get_constraintdef(oid, true) FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c' AND cardinality(conkey) = 1", reg); err == nil {
+		applyChecks(t.Columns, scanStrings(rows))
 	}
 	rows, err = q.QueryContext(ctx, `SELECT ic.relname, ix.indisunique, ix.indisprimary, COALESCE(a.attname, '('||pg_get_indexdef(ix.indexrelid, k.ord::int, true)||')'), am.amname
 		FROM pg_index ix JOIN pg_class ic ON ic.oid = ix.indexrelid JOIN pg_am am ON am.oid = ic.relam
