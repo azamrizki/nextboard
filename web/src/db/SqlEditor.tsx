@@ -652,7 +652,7 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
               {cur.notice && cur.kind !== 'tx' && <div className="db-msg-note">{cur.notice}</div>}
             </div>
           )}
-          {!messages && cur?.columns?.length && mode === 'table' ? <DataGrid label="Result" columns={cur.columns.map((c) => ({ name: c.name, type: c.type, sub: c.type?.toLowerCase() }))} rows={cur.rows ?? []} /> : null}
+          {!messages && cur?.columns?.length && mode === 'table' ? <DataGrid label="Result" columns={cur.columns.map((c) => ({ name: c.name, type: c.type, sub: c.type?.toLowerCase() }))} rows={cur.rows ?? []} copy={{ driver: conn.driver, schema: '', table: '' }} /> : null}
           {!messages && cur?.columns?.length && mode === 'json' ? <pre className="db-json">{JSON.stringify(toObjects(cur), null, 2)}</pre> : null}
           {!messages && cur?.columns?.length && mode === 'chart' ? <Chart r={cur} /> : null}
         </div>

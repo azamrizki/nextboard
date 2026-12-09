@@ -304,7 +304,7 @@ test('cells edit by their type: a whole number, a calendar, a CHECK list, a chec
   await expect(review).toBeHidden();
   await expect(foot).toContainText('of 2');
   // the row's form: the same editors, a list for the CHECK, a calendar for the date
-  await tab.getByRole('button', { name: 'Open row 1' }).click();
+  await tab.getByRole('button', { name: 'Row 1', exact: true }).dblclick();
   const form = tab.getByRole('complementary', { name: 'The row' });
   await expect(form.getByRole('combobox', { name: /^kind/ })).toHaveValue('small');
   await form.getByLabel(/^qty/).fill('8b');
@@ -316,6 +316,156 @@ test('cells edit by their type: a whole number, a calendar, a CHECK list, a chec
   await form.getByLabel(/^qty/).fill('7');
   await expect(foot).not.toContainText('change');
   expect(psql(db, "SELECT concat_ws(' ', qty, coalesce(due::text, 'NULL'), kind, done, coalesce(note, 'NULL')) FROM items ORDER BY id")).toBe('7 2026-03-21 small f alpha\n2 NULL big t NULL');
+});
+
+test('the grid as DBeaver’s: a column menu, rows picked and set at once, undo, records, copy and paste', async ({ page, hub, context }, info) => {
+  test.skip(info.project.name === 'phone', 'desktop');
+  test.setTimeout(120_000);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const db = freshShop();
+  psql(
+    db,
+    `CREATE TABLE tags (id serial PRIMARY KEY, name varchar(20) NOT NULL, level int, state varchar(10) NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'paid', 'shipped')));
+     INSERT INTO tags (name, level, state) VALUES ('a', 1, 'new'), ('b', 2, 'new'), ('c', NULL, 'paid'), ('d', 4, 'shipped'), ('e', 5, 'paid');`,
+  );
+  const p = await hub.project('DB grid tools');
+  await pgConnection(hub, p.id, 'grid-pg', db);
+  const ws = await openDatabases(page, p.id);
+  await ws.getByRole('button', { name: /^grid-pg/ }).click();
+  await ws.getByRole('tree', { name: 'grid-pg schema' }).getByRole('button', { name: /^tags/ }).click({ timeout: 20_000 });
+
+  const tab = obj(page);
+  const foot = tab.locator('.db-foot');
+  const grid = tab.getByRole('grid', { name: 'tags rows' });
+  await expect(foot).toContainText('of 5', { timeout: 15_000 });
+  // by id, so a row's number is its id
+  await grid.locator('.db-grid-th-btn').first().click();
+  await expect(grid.locator('.db-grid-th').first()).toHaveAttribute('aria-sort', 'ascending');
+  // a header's name, without its sort's arrow
+  const names = () => grid.locator('.db-grid-th').evaluateAll((ths) => ths.map((th) => (th.querySelector('.db-grid-th-name')?.textContent ?? '').replace(/[↑↓]/g, '').trim()));
+  const cols = await names();
+  const cell = (row: number, col: string) => grid.locator('.db-grid-row').nth(row - 1).locator('.db-grid-td').nth(cols.indexOf(col));
+  const head = (col: string) => grid.locator('.db-grid-th').nth(cols.indexOf(col));
+
+  // the column menu: its distinct values with their counts, two picked as a filter
+  await head('state').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pick from distinct values…' }).click();
+  const pick = page.getByRole('dialog', { name: 'Distinct values of state' });
+  await expect(pick.locator('label', { hasText: 'paid' })).toContainText('2');
+  await expect(pick.locator('label', { hasText: 'shipped' })).toContainText('1');
+  await shot(page, 'distinct');
+  await pick.locator('label', { hasText: 'paid' }).click();
+  await pick.locator('label', { hasText: 'shipped' }).click();
+  await pick.getByRole('button', { name: 'Apply' }).click();
+  await expect(tab.locator('.db-fchip')).toContainText(/state\s*in\s*paid, shipped/);
+  await expect(foot).toContainText('of 3');
+  await head('state').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove its filters' }).click();
+  await expect(foot).toContainText('of 5');
+  // a quick filter by the column's type: a number takes only a number
+  await head('level').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Filter this column…' }).click();
+  const qf = page.getByRole('dialog', { name: 'Filter level' });
+  await qf.getByLabel('Operator').selectOption('>=');
+  await qf.getByLabel('Value of level').fill('4x');
+  await expect(qf.getByRole('button', { name: 'Filter' })).toBeDisabled();
+  await qf.getByLabel('Value of level').fill('4');
+  await qf.getByRole('button', { name: 'Filter' }).click();
+  await expect(foot).toContainText('of 2');
+  await tab.getByRole('button', { name: 'Remove the filter on level' }).click();
+  await expect(foot).toContainText('of 5');
+
+  // hidden and pinned, kept for the table
+  await head('level').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Hide the column' }).click();
+  await expect(grid.locator('.db-grid-th')).toHaveCount(cols.length - 1);
+  await head('id').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin to the left' }).click();
+  await expect(grid.locator('.db-grid-th.is-pin')).toHaveCount(1);
+  await grid.getByRole('button', { name: '1 hidden column: show' }).click();
+  await page.getByRole('menuitem', { name: 'Show all columns' }).click();
+  await expect(grid.locator('.db-grid-th')).toHaveCount(cols.length);
+  expect(await names()).toEqual(cols);
+
+  // rows picked by their number: one value set in all of them, then undone and redone
+  await grid.getByRole('button', { name: 'Row 1', exact: true }).click();
+  await grid.getByRole('button', { name: 'Row 3', exact: true }).click({ modifiers: ['Shift'] });
+  const bar = tab.getByRole('toolbar', { name: 'Picked rows' });
+  await expect(bar).toContainText('3 rows picked');
+  await bar.getByRole('button', { name: 'Set value…' }).click();
+  const set = page.getByRole('dialog', { name: 'Set a value in 3 rows' });
+  await set.getByLabel('Column').selectOption('state');
+  await set.getByRole('combobox', { name: 'Value' }).selectOption('shipped');
+  await set.getByRole('button', { name: 'Set in 3 rows' }).click();
+  await expect(foot).toContainText('3 changes');
+  for (const r of [1, 2, 3]) await expect(cell(r, 'state')).toHaveClass(/is-edited/);
+  await shot(page, 'bulk');
+  await cell(5, 'name').click();
+  await expect(bar).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(foot).not.toContainText('change');
+  await page.keyboard.press('ControlOrMeta+y');
+  await expect(foot).toContainText('3 changes');
+
+  // Tab: the picked rows as records, side by side; a cell edited there
+  await grid.getByRole('button', { name: 'Row 4', exact: true }).click();
+  await grid.getByRole('button', { name: 'Row 5', exact: true }).click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('Tab');
+  const rec = tab.getByRole('grid', { name: 'tags as records' });
+  await expect(rec.getByRole('columnheader')).toHaveText(['Column', 'Row 4', 'Row 5']);
+  await rec.getByRole('gridcell', { name: 'level, row 5' }).dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('50');
+  await page.keyboard.press('Enter');
+  await expect(foot).toContainText('4 changes');
+  await shot(page, 'record');
+  await page.keyboard.press('Tab');
+  await expect(rec).toBeHidden();
+  await expect(cell(5, 'level')).toHaveText('50');
+
+  // Ctrl C: a range as tab-separated text; Ctrl V: such text over cells, checked by the column
+  await cell(1, 'name').click();
+  await cell(2, 'level').click({ modifiers: ['Shift'] });
+  await expect(grid.locator('.db-grid-td[aria-selected="true"]')).toHaveCount(4);
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('a\t1\nb\t2');
+  await cell(4, 'name').click();
+  const paste = (text: string) =>
+    grid.evaluate((el, t) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', t);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, text);
+  await paste('x\t7\ny\tten');
+  await expect(cell(4, 'name')).toHaveText('x');
+  await expect(cell(5, 'level')).toHaveClass(/is-bad/);
+  await expect(foot.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await shot(page, 'paste');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(4, 'name')).toHaveText('d');
+  await paste('x\t7\ny\t8');
+  await expect(cell(5, 'level')).toHaveText('8');
+
+  // Advanced copy: the picked cells as SQL
+  await cell(1, 'id').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Advanced copy…' }).click();
+  const adv = page.getByRole('dialog', { name: 'Advanced copy' });
+  await adv.getByRole('radio', { name: 'SQL INSERT' }).click();
+  await expect(adv.locator('pre')).toContainText(/INSERT INTO "public"\."tags" \("id"\) VALUES \(1\);/);
+  await shot(page, 'advcopy');
+  await adv.getByRole('button', { name: 'Cancel' }).click();
+
+  // Ctrl Delete on picked rows: marked, saved with the rest
+  await grid.getByRole('button', { name: 'Row 3', exact: true }).click();
+  await grid.getByRole('button', { name: 'Row 3', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete the row' }).click();
+  await expect(grid.locator('.db-grid-row').nth(2)).toHaveClass(/is-del/);
+  await foot.getByRole('button', { name: 'Review SQL' }).click();
+  const review = page.getByRole('dialog', { name: 'What Save runs' });
+  await review.getByRole('button', { name: 'Save' }).click();
+  await expect(review).toBeHidden();
+  await expect(foot).toContainText('of 4');
+  expect(psql(db, "SELECT string_agg(concat_ws(' ', id, name, coalesce(level::text, 'NULL'), state), ', ' ORDER BY id) FROM tags")).toBe('1 a 1 shipped, 2 b 2 shipped, 4 x 7 shipped, 5 y 8 paid');
 });
 
 test('the SQL editor: results, a chart, and a DELETE without WHERE rolled back', async ({ page, hub }, info) => {

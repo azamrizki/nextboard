@@ -8,6 +8,7 @@ import type {
   Connection,
   DbInfo,
   DbRequest,
+  DistinctValue,
   Filter,
   HistoryItem,
   KeyPage,
@@ -70,6 +71,8 @@ export const dbApi = {
   databases: (id: string) => get<{ databases: DbInfo[]; main: string }>(`/api/dbs/${enc(id)}/databases`),
   table: (id: string, schema: string, name: string, database = '') => get<TableInfo>(`/api/dbs/${enc(id)}/table${at(database, schema, `name=${enc(name)}`)}`),
   rows: (id: string, rq: RowsRequest) => post<RowsPage>(`/api/dbs/${enc(id)}/rows`, rq),
+  distinct: (id: string, rq: { database?: string; schema: string; table: string; column: string; filters?: Filter[]; where?: string; search?: string; limit?: number }) =>
+    post<{ values: DistinctValue[]; more: boolean; ms: number }>(`/api/dbs/${enc(id)}/distinct`, rq),
   run: (id: string, o: RunOpts) => post<{ results: Result[] }>(`/api/dbs/${enc(id)}/run`, o),
   finish: (id: string, session: string, commit: boolean, database = '') => post<{ ok: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/finish`, { commit, database }),
   cancel: (id: string, session: string, database = '') => post<{ stopped: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/cancel${at(database)}`),

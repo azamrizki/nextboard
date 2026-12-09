@@ -852,6 +852,119 @@ func (e *sqlEngine) Rows(ctx context.Context, rq RowsRequest) (*RowsPage, error)
 	return page, nil
 }
 
+// DistinctRequest asks for the values of a column in a table view, with how often each is there.
+type DistinctRequest struct {
+	Database string   `json:"database,omitempty"`
+	Schema   string   `json:"schema"`
+	Table    string   `json:"table"`
+	Column   string   `json:"column"`
+	Filters  []Filter `json:"filters,omitempty"`
+	Where    string   `json:"where,omitempty"`
+	Search   string   `json:"search,omitempty"`
+	Limit    int      `json:"limit,omitempty"`
+}
+
+// DistinctValue is one value of a column and its rows; Value is a cell as a page has it.
+type DistinctValue struct {
+	Value any   `json:"value"`
+	Count int64 `json:"count"`
+}
+
+// DistinctPage is the most frequent values of a column; More: there were more than the limit.
+type DistinctPage struct {
+	Values []DistinctValue `json:"values"`
+	More   bool            `json:"more"`
+	MS     int64           `json:"ms"`
+}
+
+// Distinct gives the values of a column with their counts, most frequent first, in a read-only
+// transaction. The view's filters apply; search keeps the values whose text has it, any case.
+func (e *sqlEngine) Distinct(ctx context.Context, rq DistinctRequest) (*DistinctPage, error) {
+	t, err := e.Table(ctx, rq.Schema, rq.Table)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	for _, c := range t.Columns {
+		ok = ok || c.Name == rq.Column
+	}
+	if !ok {
+		return nil, invalid("no column %q in %s", rq.Column, t.Name)
+	}
+	where, args, err := buildWhere(e.dl, t, rq.Filters, rq.Where)
+	if err != nil {
+		return nil, err
+	}
+	col := e.dl.quote(rq.Column)
+	if s := strings.TrimSpace(rq.Search); s != "" {
+		// a contains as buildWhere writes it; PostgreSQL's LIKE minds the case, ILIKE does not
+		like, esc := " LIKE ", ""
+		switch e.dl.(type) {
+		case pgDialect:
+			like = " ILIKE "
+		case liteDialect:
+			esc = ` ESCAPE '\'`
+		}
+		args = append(args, "%"+likeEscape(s)+"%")
+		cond := castText(e.dl, col) + like + e.dl.param(len(args)) + esc
+		if where == "" {
+			where = " WHERE " + cond
+		} else {
+			where += " AND " + cond
+		}
+	}
+	if rq.Limit <= 0 {
+		rq.Limit = 200
+	}
+	if rq.Limit > 1000 {
+		rq.Limit = 1000
+	}
+	q := "SELECT " + col + ", COUNT(*) FROM " + qualified(e.dl, rq.Schema, rq.Table) + where +
+		" GROUP BY " + col + " ORDER BY COUNT(*) DESC, " + col + e.dl.limit(rq.Limit+1, 0)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(e.c.Limits.TimeoutSec)*time.Second)
+	defer cancel()
+	start := time.Now()
+	tx, err := e.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	_, data, more, err := readRows(rows, rq.Limit)
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	page := &DistinctPage{Values: []DistinctValue{}, More: more, MS: time.Since(start).Milliseconds()}
+	for _, r := range data {
+		page.Values = append(page.Values, DistinctValue{Value: r[0], Count: count(r[1])})
+	}
+	return page, nil
+}
+
+// count reads a COUNT(*) cell, whichever type the driver scanned it as.
+func count(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int32:
+		return int64(x)
+	case int:
+		return int64(x)
+	case uint64:
+		return int64(x)
+	case float64:
+		return int64(x)
+	case string:
+		n, _ := strconv.ParseInt(x, 10, 64)
+		return n
+	}
+	return 0
+}
+
 // ---- edits from the grid -------------------------------------------------------------------------
 
 // Change is one edit of a row: update (Key → Set), insert (Set) or delete (Key).

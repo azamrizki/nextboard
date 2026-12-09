@@ -156,6 +156,37 @@ func TestRealSQL(t *testing.T) {
 				t.Errorf("a big integer lost digits: %#v", page.Rows[1][bigAt])
 			}
 
+			// a column's values with their counts; a value reads as the grid has it
+			dp, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "status"})
+			if err != nil || distinctText(dp) != "paid:2 pending:1" || dp.More {
+				t.Errorf("distinct status %+v %v", dp, err)
+			}
+			if dp, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "status", Search: "PAI"}); err != nil || distinctText(dp) != "paid:2" {
+				t.Errorf("distinct search %+v %v", dp, err)
+			}
+			if dp, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "note", Search: "%"}); err != nil || len(dp.Values) != 0 {
+				t.Errorf("distinct search %% %+v %v", dp, err)
+			}
+			totalAt := -1
+			for i, c := range page.Columns {
+				if c.Name == "total" {
+					totalAt = i
+				}
+			}
+			dp, err = e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "total", Filters: []Filter{{Column: "status", Op: "=", Value: "paid"}}, Limit: 1})
+			if err != nil || len(dp.Values) != 1 || !dp.More || dp.Values[0].Value != page.Rows[1][totalAt] {
+				t.Errorf("distinct total %+v %v, the grid has %#v", dp, err, page.Rows[1][totalAt])
+			}
+			if dp, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "big", Where: "big > 2"}); err != nil || len(dp.Values) != 1 || dp.Values[0].Value != "9007199254740993" {
+				t.Errorf("distinct big %+v %v", dp, err)
+			}
+			if dp, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "note"}); err != nil || len(dp.Values) != 3 || !strings.Contains(distinctText(dp), "NULL:1") {
+				t.Errorf("distinct note %+v %v", dp, err)
+			}
+			if _, err := e.Distinct(ctx, DistinctRequest{Schema: sc.Current, Table: "orders", Column: "nope"}); !errors.Is(err, ErrInvalid) {
+				t.Errorf("distinct unknown column: %v", err)
+			}
+
 			// a statement with a ; in a string, and results per statement
 			res := mustRun(t, e, "SELECT note FROM orders WHERE note = 'a;b'; SELECT COUNT(*) FROM users")
 			if len(res) != 2 || res[0].Rows[0][0] != "a;b" {

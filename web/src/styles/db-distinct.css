@@ -1,0 +1,126 @@
+/* A column's distinct values to pick (db/DistinctPicker.tsx): a search, the values with their
+   counts, Apply. Inline in the caller's popover; colours are the database browser's tokens. */
+
+.db-distinct {
+  display: grid;
+  gap: 8px;
+  width: 300px;
+  max-width: 100%;
+  padding: 10px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.db-distinct-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.db-distinct-in {
+  width: 100%;
+  height: 30px;
+  padding: 0 30px 0 9px;
+  border: 1px solid var(--db-line);
+  border-radius: 7px;
+  background: var(--db-hover);
+  color: var(--text);
+  font: 12px var(--font-ui);
+}
+.db-distinct-in::placeholder {
+  color: var(--text-3);
+}
+.db-distinct-in::-webkit-search-cancel-button {
+  display: none;
+}
+.db-distinct-in:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--db-info) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--db-info) 18%, transparent);
+}
+.db-distinct-search > .spinner {
+  position: absolute;
+  right: 9px;
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+.db-distinct-err {
+  color: var(--db-err);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.db-distinct-list {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  max-height: 260px;
+  min-height: 34px;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.db-distinct-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.db-distinct-row:hover {
+  background: var(--db-hover);
+}
+.db-distinct-row > input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+.db-distinct-all {
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--db-hair);
+  border-radius: 7px 7px 0 0;
+  color: var(--text-2);
+}
+.db-distinct-v {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.db-distinct-all > .db-distinct-v {
+  font-family: var(--font-ui);
+}
+.db-distinct-null {
+  color: var(--text-3);
+  font-style: italic;
+}
+.db-distinct-n {
+  flex: none;
+  color: var(--text-3);
+  font: 11px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.db-distinct-none {
+  padding: 8px 7px;
+  color: var(--text-3);
+}
+.db-distinct-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--db-hair);
+}
+.db-distinct-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}

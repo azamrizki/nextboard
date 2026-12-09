@@ -1,0 +1,375 @@
+/* The grid as DBeaver's (mockup db-table-editor, sections 3, 7, 8, 9): cells and rows picked,
+   columns pinned and sized, the column menu's button, the bulk bar, the header popovers, and the
+   record view. */
+
+/* ---- picked cells and rows ---- */
+.db-grid-td {
+  user-select: none;
+}
+.db-grid-td.is-in {
+  background: var(--db-sel);
+}
+.db-grid-row.is-picked .db-grid-td {
+  background: color-mix(in srgb, var(--db-info) 11%, transparent);
+}
+.db-grid-row.is-picked .db-grid-rn {
+  background: color-mix(in srgb, var(--db-info) 16%, var(--code-bg));
+  box-shadow: inset 3px 0 0 var(--db-info);
+  color: var(--db-info);
+  font-weight: 600;
+}
+.db-grid-row.is-picked.is-del .db-grid-rn {
+  box-shadow: inset 3px 0 0 var(--db-err);
+}
+
+/* ---- pinned columns: they stay as the grid scrolls sideways ---- */
+.db-grid-th.is-pin,
+.db-grid-td.is-pin {
+  position: sticky;
+  z-index: 1;
+  background-color: var(--code-bg);
+}
+.db-grid-th.is-pin {
+  z-index: 3;
+  background-color: var(--db-head);
+}
+.db-grid-td.is-pin-end,
+.db-grid-th.is-pin-end {
+  box-shadow: 4px 0 6px -4px rgb(0 0 0 / 0.35);
+  border-right-color: var(--db-line-2);
+}
+.db-grid-td.is-pin.is-cur {
+  box-shadow: inset 0 0 0 1.5px var(--db-info);
+}
+.db-grid-row:hover .db-grid-td.is-pin {
+  background: color-mix(in srgb, var(--text) 2.5%, var(--code-bg));
+}
+.db-grid-td.is-pin.is-in,
+.db-grid-row.is-sel .db-grid-td.is-pin {
+  background: color-mix(in srgb, var(--db-info) 12%, var(--code-bg));
+}
+.db-grid-row.is-picked .db-grid-td.is-pin {
+  background: color-mix(in srgb, var(--db-info) 11%, var(--code-bg));
+}
+.db-grid-row.is-new .db-grid-td.is-pin {
+  background: color-mix(in srgb, var(--db-ok) 8%, var(--code-bg));
+}
+.db-grid-row.is-del .db-grid-td.is-pin {
+  background: color-mix(in srgb, var(--db-err) 7%, var(--code-bg));
+}
+.db-grid-td.is-pin.is-edited {
+  background: color-mix(in srgb, var(--db-warn) 14%, var(--code-bg)) !important;
+}
+.db-pin-mark {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--db-info);
+}
+
+/* ---- a header: its menu's button, its width's handle, a filter on it ---- */
+.db-grid-th {
+  position: relative;
+}
+.db-grid-th-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--db-raised);
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.db-grid-th-menu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.db-grid-th:hover .db-grid-th-menu,
+.db-grid-th-menu:focus-visible {
+  opacity: 1;
+}
+.db-grid-th-menu:hover {
+  color: var(--db-info);
+}
+.db-grid-th.is-filtered .db-grid-th-name::after {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-left: 2px;
+  background: var(--db-info);
+  clip-path: polygon(0 0, 100% 0, 62% 48%, 62% 100%, 38% 85%, 38% 48%);
+}
+.db-grid-rz {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.db-grid-rz::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+.db-grid-rz:hover::after {
+  background: var(--db-info);
+}
+.db-hidden-btn {
+  height: 20px;
+  min-width: 26px;
+  margin-top: 13px;
+  padding: 0 5px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 6px;
+  background: var(--db-raised);
+  color: var(--db-warn);
+  font: 600 10.5px/18px var(--font-mono);
+  cursor: pointer;
+}
+.db-hidden-btn::before {
+  content: '⊘ ';
+  font-weight: 400;
+}
+
+/* ---- the bulk bar, floating over the grid's foot so the rows stay put (section 7) ---- */
+.db-bulk {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 42px;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--db-sel-ring);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--db-info) 9%, var(--db-pop));
+  box-shadow: var(--e-3);
+  font-size: 12.5px;
+  transform: translateX(-50%);
+}
+.db-bulk > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--db-info);
+}
+.db-bulk > b {
+  margin-right: 6px;
+  font-weight: 600;
+}
+.db-bulk-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--db-line-2);
+}
+.db-bulk .db-kbd {
+  margin-left: 4px;
+}
+
+/* ---- the header and bulk popovers ---- */
+.db-gpop {
+  padding: 10px;
+}
+.db-gpop-h {
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.db-gpop-h b {
+  color: var(--text);
+}
+.db-gpop-f {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+.db-colfilter-row {
+  display: flex;
+  gap: 6px;
+}
+.db-colfilter select,
+.db-colfilter input,
+.db-bulkset select {
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--db-line-2);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text);
+  font: 12.5px var(--font-ui);
+}
+.db-colfilter select:first-child {
+  flex: none;
+  width: 108px;
+}
+.db-colfilter-row > :last-child {
+  flex: 1 1 auto;
+}
+.db-colfilter input.mono {
+  font-family: var(--font-mono);
+}
+.db-colfilter input.is-bad {
+  border-color: var(--db-err);
+}
+.db-colfilter select:focus,
+.db-colfilter input:focus,
+.db-bulkset select:focus {
+  outline: none;
+  border-color: var(--db-info);
+}
+.db-colfilter-err {
+  margin-top: 6px;
+  color: var(--db-err);
+  font-size: 11.5px;
+}
+.db-bulkset {
+  display: grid;
+  gap: 5px;
+}
+.db-bulkset-l {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.db-bulkset-ck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.db-bulkset-null {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px dashed var(--db-line-2);
+  border-radius: 8px;
+  color: var(--text-3);
+  font: italic 12px/28px var(--font-mono);
+}
+
+/* ---- the record view (section 8) ---- */
+.db-rec-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.db-rec-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--db-hair);
+}
+.db-rec {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+.db-rec:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring-color);
+}
+.db-rec table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+}
+.db-rec thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--db-line-2);
+  border-right: 1px solid var(--db-hair);
+  background: var(--db-head);
+  color: var(--text-2);
+  font: 600 11.5px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+.db-rec thead th.is-new {
+  color: var(--db-ok);
+}
+.db-rec thead th.is-del {
+  color: var(--db-err);
+  text-decoration: line-through;
+}
+.db-rec th.db-rec-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 1%;
+  min-width: 150px;
+  max-width: 260px;
+  padding: 4px 12px;
+  border-right: 1px solid var(--db-line-2);
+  border-bottom: 1px solid var(--db-hair);
+  background: var(--db-head);
+  text-align: left;
+  vertical-align: top;
+}
+.db-rec thead th.db-rec-col {
+  z-index: 3;
+}
+.db-rec-name {
+  display: block;
+  color: var(--text);
+  font: 600 12px var(--font-ui);
+}
+.db-rec tbody th .db-grid-th-sub {
+  display: block;
+  margin-top: 1px;
+}
+.db-rec td.db-grid-td {
+  display: table-cell;
+  min-width: 180px;
+  max-width: 520px;
+  height: 36px;
+  border-bottom: 1px solid var(--db-hair);
+  vertical-align: middle;
+}
+.db-rec td.db-grid-td.is-del {
+  color: var(--text-3);
+  text-decoration: line-through;
+  background: color-mix(in srgb, var(--db-err) 6%, transparent);
+}
+.db-rec tbody tr:hover td.db-grid-td {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}

@@ -1,0 +1,194 @@
+/* Advanced copy and advanced paste of the database grid (mockup db-table-editor, section 10): format
+   chips, the options that matter for the format, a preview, and the paste's column mapping with
+   each value checked. */
+
+.db-clip .modal-body {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2);
+}
+.db-clip-meta {
+  margin-left: var(--s-2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+.db-clip-lab {
+  margin-top: var(--s-1);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* chips: a radio group */
+.db-clip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.db-clip-chip {
+  height: 28px;
+  padding: 0 12px;
+  border: var(--hairline) solid var(--db-line-2);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.db-clip-chip:hover:not(:disabled) {
+  background: var(--db-hover);
+  color: var(--text);
+}
+.db-clip-chip.is-on {
+  border-color: var(--db-info);
+  background: var(--db-sel);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.db-clip-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.db-clip-chip:focus-visible {
+  outline: 2px solid var(--db-sel-ring);
+  outline-offset: 1px;
+}
+
+/* the options */
+.db-clip-opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 4px var(--s-4);
+  margin-top: var(--s-1);
+}
+.db-clip-check {
+  min-width: 0;
+}
+.db-clip-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.db-clip-field label {
+  flex: none;
+}
+.db-clip-field select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* the copy preview */
+.db-clip-pre {
+  max-height: 260px;
+  min-height: 80px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: var(--hairline) solid var(--db-line);
+  border-radius: var(--r-md);
+  background: var(--code-bg);
+  color: var(--text);
+  font: 12px/1.55 var(--font-mono);
+  white-space: pre;
+}
+.db-clip-note {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* the text to paste, when the clipboard could not be read */
+.db-clip-text.control {
+  height: 96px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: 12px/1.5 var(--font-mono);
+}
+
+/* the paste's mapping and preview */
+.db-clip-map-wrap {
+  max-height: 300px;
+  overflow: auto;
+  border: var(--hairline) solid var(--db-line);
+  border-radius: var(--r-md);
+  background: var(--code-bg);
+}
+.db-clip-map {
+  width: 100%;
+  border-collapse: collapse;
+  font: 12px var(--font-mono);
+}
+.db-clip-map th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 6px;
+  border-bottom: var(--hairline) solid var(--db-line-2);
+  background: var(--db-head);
+  text-align: left;
+  font-weight: var(--fw-semibold);
+}
+.db-clip-map td {
+  max-width: 220px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-bottom: var(--hairline) solid var(--db-hair);
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-clip-map tr:last-child td {
+  border-bottom: 0;
+}
+.db-clip-map .db-clip-num {
+  width: 1%;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  text-align: right;
+}
+.db-clip-sel.control {
+  min-width: 110px;
+  font: 12px var(--font-mono);
+}
+.db-clip-sel.is-skip {
+  color: var(--text-3);
+}
+.db-clip-map td.db-clip-skip {
+  color: var(--text-3);
+  opacity: 0.7;
+}
+.db-clip-map td.db-clip-unset {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+}
+.db-clip-map td.db-clip-null,
+.db-clip-map .db-clip-null {
+  color: var(--text-3);
+  font-style: italic;
+}
+.db-clip-map td.is-bad {
+  background: color-mix(in srgb, var(--db-err) 15%, transparent);
+  box-shadow: inset 0 0 0 1px var(--db-err);
+  color: var(--db-err);
+}
+.db-clip-err {
+  color: var(--db-err);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .db-clip-opts {
+    grid-template-columns: 1fr;
+  }
+}

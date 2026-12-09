@@ -227,6 +227,12 @@ export interface TableInfo {
 /** A cell as the hub sends it: a plain value, or a cut text / binary. */
 export type Cell = null | string | number | boolean | { $cut: string; len: number } | { $bin: string; len: number };
 
+/** A column's value and how many rows have it (the distinct values endpoint). */
+export interface DistinctValue {
+  value: Cell;
+  count: number;
+}
+
 export interface ResultColumn {
   name: string;
   type: string;

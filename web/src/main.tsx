@@ -22,6 +22,9 @@ import './styles/uptime.css';
 import './styles/db.css';
 import './styles/db-dialogs.css';
 import './styles/db-editors.css';
+import './styles/db-grid.css';
+import './styles/db-clip.css';
+import './styles/db-distinct.css';
 import './styles/vault.css';
 import { App } from './App';
 

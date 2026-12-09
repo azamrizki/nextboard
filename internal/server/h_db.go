@@ -33,6 +33,7 @@ func (s *Server) routesDB(authed func(string, handler)) {
 	authed("GET /api/dbs/{cid}/databases", s.handleDBDatabases)
 	authed("GET /api/dbs/{cid}/table", s.handleDBTable)
 	authed("POST /api/dbs/{cid}/rows", s.handleDBRows)
+	authed("POST /api/dbs/{cid}/distinct", s.handleDBDistinct)
 	authed("POST /api/dbs/{cid}/run", s.handleDBRun)
 	authed("POST /api/dbs/{cid}/sessions/{sid}/finish", s.handleDBFinish)
 	authed("POST /api/dbs/{cid}/sessions/{sid}/cancel", s.handleDBCancel)
@@ -416,6 +417,29 @@ func (s *Server) handleDBRows(w http.ResponseWriter, r *http.Request, _ *princip
 		return
 	}
 	page, err := e.Rows(r.Context(), rq)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (s *Server) handleDBDistinct(w http.ResponseWriter, r *http.Request, _ *principal) {
+	c, ok := s.dbConn(w, r)
+	if !ok {
+		return
+	}
+	var rq dbx.DistinctRequest
+	if !decode(w, r, &rq) {
+		return
+	}
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, rq.Database, rq.Schema)
+	rq.Schema = schema
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	page, err := e.Distinct(r.Context(), rq)
 	if err != nil {
 		dbError(w, err)
 		return
