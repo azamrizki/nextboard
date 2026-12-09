@@ -40,7 +40,7 @@ const PANES: { id: string; label: string; icon: IconName; hint: string }[] = [
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard', hint: 'Single-key board tools' },
   { id: 'usage', label: 'Usage', icon: 'gauge', hint: 'Usage checks and the reset chime' },
   { id: 'studios', label: 'Previews & studios', icon: 'globe', hint: 'Web previews, hidden runs, Git' },
-  { id: 'voice', label: 'Voice', icon: 'mic', hint: 'Assistant (beta), push-to-talk, dictation' },
+  { id: 'voice', label: 'Voice', icon: 'mic', hint: 'Assistant (experimental), push-to-talk, dictation' },
   { id: 'connections', label: 'Connections', icon: 'plug', hint: 'GitHub CLI per machine' },
   { id: 'appearance', label: 'Appearance', icon: 'textSize', hint: 'This browser only' },
   { id: 'app', label: 'Install app', icon: 'download', hint: 'Home screen, this device' },

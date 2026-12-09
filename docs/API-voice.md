@@ -1,4 +1,4 @@
-# Voice assistant (beta)
+# Voice assistant (experimental)
 
 A spoken assistant for the whole of NextBoard: the owner talks, it answers out loud, it can be
 interrupted, and it acts on NextBoard (who needs me, tell an agent, ask the lead, open a board),
@@ -214,6 +214,6 @@ costs nothing but the NextCode account's usage.
   loaded only when a pipeline session starts; its model and WebAssembly are served by the hub from
   `assets/vad-<hash>/` (copied from node_modules at build), single-threaded and without workers, under
   the app's CSP. When it cannot load, an energy detector on the mic worklet takes its place.
-- Settings › Voice gains an **Asisten suara (beta)** section: on/off, engine, listen, speak, provider,
+- Settings › Voice gains a **Voice assistant** section, marked **Experimental** (off by default): on/off, engine, listen, speak, provider,
   models, voice, language, idle close, the four permissions, local engine install buttons with progress,
   and this month's cost.

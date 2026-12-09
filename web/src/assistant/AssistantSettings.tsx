@@ -1,4 +1,4 @@
-// Settings › Voice › Voice assistant (beta) (docs/API-voice.md §2, §3.1, §3.6; mockups/voice-assistant §4):
+// Settings › Voice › Voice assistant, experimental (docs/API-voice.md §2, §3.1, §3.6; mockups/voice-assistant §4):
 // on/off, the engine and what it hears, thinks and speaks with, the OpenAI provider, voices and
 // language, idle close, what it may do without asking, the local engines and this month's cost.
 
@@ -111,12 +111,13 @@ export function AssistantSettings() {
         <div className="asst-settings-head">
           <span className="asst-settings-orb" aria-hidden="true" />
           <h3 id="va-main" className="section-title">
-            Voice assistant (beta)
+            Voice assistant
           </h3>
+          <span className="badge badge-warning">Experimental</span>
         </div>
         <SwitchRow
           title="Use the assistant"
-          hint="A spoken assistant for all of NextBoard: who needs you, tell an agent, ask the lead, open a board, or talk to a NextCode chat. The Assistant button in the header, or Ctrl+Space."
+          hint="Experimental: it may change, and not every engine has been tried yet. A spoken assistant for all of NextBoard: who needs you, tell an agent, ask the lead, open a board, or talk to a NextCode chat. The Assistant button in the header, or Ctrl+Space."
           checked={v.assistant}
           onChange={(on) => void patch({ assistant: on })}
         />

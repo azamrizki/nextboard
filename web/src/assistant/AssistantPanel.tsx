@@ -25,7 +25,7 @@ export function AssistantHost() {
     assistant.setRoute(path, window.location.search);
   }, [path]);
 
-  // the beta turned off, or logged out: the session ends
+  // the assistant turned off, or logged out: the session ends
   useEffect(() => {
     if (!enabled && assistant.get().open) void assistant.stop();
   }, [enabled]);
@@ -118,7 +118,7 @@ function DesktopBody({ v, scope, typing, setTyping }: BodyProps) {
     <>
       <header className="asst-head">
         <span className="asst-title">Assistant</span>
-        <span className="badge asst-beta">beta</span>
+        <span className="badge asst-tag">experimental</span>
         <ScopeChip v={v} scope={scope} />
         <span className="spacer" />
         <Button size="sm" variant="ghost" iconOnly icon="keyboard" aria-label="Type a message" title="Type a message" aria-pressed={typing} onClick={() => setTyping(!typing)} />

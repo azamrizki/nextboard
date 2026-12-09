@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './hub';
 
-// The voice assistant, beta (docs/API-voice.md): turned on in Settings › Voice, opened from the
+// The voice assistant, experimental (docs/API-voice.md): turned on in Settings › Voice, opened from the
 // header, it runs the free pipeline engine. The browser's microphone is Chromium's fake one and
 // its speech recognition a stand-in that hears nothing, so the turn is typed; the brain is the
 // voice NextCode chat on the fake of Claude Code (fake-nextcode.sh), which answers "Done: …".
@@ -41,17 +41,18 @@ test('the voice assistant: on in Settings, opened from the header, a typed turn 
   // off: no button; Settings › Voice turns it on
   await page.goto(`/p/${p.id}/w/${p.wid}`);
   await expect(page.locator('.react-flow')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('button', { name: 'Assistant (beta)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assistant (experimental)' })).toHaveCount(0);
   await page.goto('/settings/voice');
-  const section = page.getByRole('region', { name: 'Voice assistant (beta)' });
+  const section = page.getByRole('region', { name: 'Voice assistant' });
   await expect(section).toBeVisible({ timeout: 20_000 });
+  await expect(section.getByText('Experimental', { exact: true })).toBeVisible();
   await section.getByRole('switch', { name: 'Use the assistant' }).click();
   await expect(section.getByRole('radiogroup', { name: 'Engine' })).toBeVisible();
   await expect.poll(async () => (await hub.call('GET', '/api/settings')).voice.assistant).toBe(true);
 
   // the header button opens it
   await page.goto(`/p/${p.id}/w/${p.wid}`);
-  await page.getByRole('button', { name: 'Assistant (beta)' }).click();
+  await page.getByRole('button', { name: 'Assistant (experimental)' }).click();
   const panel = page.getByRole('dialog', { name: 'Assistant' });
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute('data-state', /listening|speaking|thinking/, { timeout: 20_000 });

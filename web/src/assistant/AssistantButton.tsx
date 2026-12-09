@@ -1,4 +1,4 @@
-// The header's Assistant button (docs/API-voice.md §7): only while the beta is on in
+// The header's Assistant button (docs/API-voice.md §7): only while the experimental assistant is on in
 // Settings › Voice. Opens or ends the session; Ctrl+Space does the same (AssistantPanel.tsx).
 
 import { useSettings } from '../store';
@@ -14,16 +14,16 @@ export function AssistantButton({ compact }: { compact?: boolean }) {
       type="button"
       className={`asst-trigger ${v.open ? 'is-open' : ''} ${compact ? 'is-compact' : ''}`}
       aria-pressed={v.open}
-      aria-label={v.open ? 'End the assistant (beta)' : 'Assistant (beta)'}
-      title={v.open ? 'End the assistant · Ctrl+Space' : 'Assistant (beta) · Ctrl+Space'}
+      aria-label={v.open ? 'End the assistant (experimental)' : 'Assistant (experimental)'}
+      title={v.open ? 'End the assistant · Ctrl+Space' : 'Assistant (experimental) · Ctrl+Space'}
       onClick={() => assistant.toggle()}
     >
       <span className="asst-trigger-orb" aria-hidden="true" />
       {!compact && (
         <>
           <span className="asst-trigger-label">{label}</span>
-          <span className="asst-trigger-beta" aria-hidden="true">
-            beta
+          <span className="asst-trigger-tag" aria-hidden="true">
+            experimental
           </span>
           <kbd className="asst-trigger-kbd" aria-hidden="true">
             Ctrl Space

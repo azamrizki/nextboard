@@ -61,7 +61,7 @@
 .asst-trigger.is-open .asst-trigger-orb {
   animation: asst-breathe 1.8s var(--ease) infinite;
 }
-.asst-trigger-beta {
+.asst-trigger-tag {
   padding: 1px var(--s-1);
   border-radius: var(--r-pill);
   background: var(--tint-grey-bg);
@@ -79,7 +79,7 @@
   }
 }
 @media (max-width: 899px) {
-  .asst-trigger-beta {
+  .asst-trigger-tag {
     display: none;
   }
 }
@@ -221,7 +221,7 @@
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
-.asst-beta {
+.asst-tag {
   height: auto;
   padding: 1px var(--s-2);
 }
