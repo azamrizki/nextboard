@@ -111,8 +111,11 @@ type querier interface {
 }
 
 func dialectFor(d Driver) dialect {
-	if d == Postgres {
+	switch d {
+	case Postgres:
 		return pgDialect{}
+	case SQLite:
+		return liteDialect{}
 	}
 	return myDialect{}
 }

@@ -16,7 +16,7 @@ import { connWhere, useMachineName } from './where';
 import { EditConnection, NewConnection } from './ConnectionDialog';
 import { bumpSchema, useConnections, useQueries, useSchemaRev, useStatus } from './store';
 import type { DbTarget } from './tabs';
-import { isKV, type Connection, type DbInfo, type HistoryItem, type KVInfo, type Schema } from './types';
+import { isFile, isKV, type Connection, type DbInfo, type HistoryItem, type KVInfo, type Schema } from './types';
 
 export function compactNum(n: number): string {
   if (n < 0) return '';
@@ -393,8 +393,8 @@ function DbNode({ c, d, q, active, onOpen, run, onEdit, rev }: NodeProps & { d: 
       ? [{ label: 'Hide from the list', icon: 'eyeOff' as const, onSelect: () => void save({ databases: { ...c.databases, mode: 'only', list: (c.databases?.list ?? []).filter((x) => x !== d.name) } }, `${d.name} is hidden`) }]
       : []),
     { label: 'Copy name', icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d.name) },
-    'sep',
-    { label: 'Choose databases…', icon: 'pencil', onSelect: onEdit },
+    // a SQLite file is one database
+    ...(isFile(c.driver) ? [] : ['sep' as const, { label: 'Choose databases…', icon: 'pencil' as const, onSelect: onEdit }]),
   ];
   const tip = d.missing ? `${d.name} is not on the server` : [d.tables >= 0 ? `${d.tables} tables` : '', bytesText(d.bytes)].filter(Boolean).join(' · ');
   const showOpen = open || (!!q && !hit && objHit);

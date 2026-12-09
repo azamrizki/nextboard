@@ -85,6 +85,8 @@ type sqlEngine struct {
 	db  *sql.DB
 	dl  dialect
 	ver string
+	// remote: a SQLite file on a server, read with its sqlite3 (nil otherwise)
+	remote *liteRemote
 
 	mu       sync.Mutex
 	sessions map[string]*sqlSession
@@ -184,6 +186,8 @@ func openSQL(c Connection, password string, dial DialFunc, timeout time.Duration
 			pc.TLSConfig.ServerName = c.Host
 		}
 		return stdlib.OpenDB(*pc), nil
+	case SQLite:
+		return openLocalSQLite(c)
 	}
 	return nil, fmt.Errorf("%w: %s is not an SQL driver", ErrInvalid, c.Driver)
 }
@@ -204,6 +208,11 @@ func newSQLEngine(ctx context.Context, c Connection, password string, dial DialF
 	if err != nil {
 		return nil, err
 	}
+	return startSQLEngine(ctx, c, db, timeout, st)
+}
+
+// startSQLEngine sets up the pool of an engine and checks it answers.
+func startSQLEngine(ctx context.Context, c Connection, db *sql.DB, timeout time.Duration, st *Store) (*sqlEngine, error) {
 	db.SetMaxOpenConns(maxSessions + 4)
 	db.SetMaxIdleConns(4)
 	db.SetConnMaxIdleTime(5 * time.Minute)
@@ -214,8 +223,13 @@ func newSQLEngine(ctx context.Context, c Connection, password string, dial DialF
 		db.Close()
 		return nil, err
 	}
-	if v, err := e.dl.version(pctx, db); err == nil {
+	v, err := e.dl.version(pctx, db)
+	if err == nil {
 		e.ver = v
+	} else if c.Driver == SQLite {
+		// a file is read only now: not a database, or locked
+		db.Close()
+		return nil, err
 	}
 	return e, nil
 }
@@ -294,8 +308,10 @@ func (e *sqlEngine) ensure(ctx context.Context, s *sqlSession, schema string) er
 		s.schema = ""
 	}
 	if schema != "" && schema != s.schema && s.tx == nil {
-		if _, err := s.conn.ExecContext(ctx, e.dl.useSQL(schema)); err != nil {
-			return err
+		if q := e.dl.useSQL(schema); q != "" {
+			if _, err := s.conn.ExecContext(ctx, q); err != nil {
+				return err
+			}
 		}
 		s.schema = schema
 	}
@@ -413,6 +429,9 @@ func (e *sqlEngine) Run(ctx context.Context, o RunOpts) ([]Result, error) {
 	stmts := make([]Stmt, len(scripts))
 	for i, s := range scripts {
 		stmts[i] = Classify(s, e.c.Driver)
+		if e.remote != nil && stmts[i].Kind == KindTx && stmts[i].Verb != "COMMIT" && stmts[i].Verb != "END" && stmts[i].Verb != "ROLLBACK" {
+			return nil, invalid("%s cannot be used over SSH: sqlite3 runs each statement on its own, so a transaction cannot stay open between them. Each statement commits by itself", stmts[i].Verb)
+		}
 	}
 	if err := e.check(ctx, stmts, o); err != nil {
 		return nil, err
@@ -581,7 +600,7 @@ func (e *sqlEngine) runOne(ctx context.Context, s *sqlSession, st Stmt, maxRows 
 	}
 	if r.Pending {
 		r.Notice = fmt.Sprintf("%d row(s) changed inside a transaction: Commit to keep them, Roll back to undo", r.Affected)
-		if e.c.Driver != Postgres && st.Kind == KindDDL {
+		if (e.c.Driver == MySQL || e.c.Driver == MariaDB) && st.Kind == KindDDL {
 			r.Notice = "MySQL commits DROP, TRUNCATE and ALTER at once: this cannot be rolled back"
 			_ = s.tx.Commit()
 			s.tx, s.pending, r.Pending = nil, false, false
@@ -690,6 +709,11 @@ func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []an
 		args = append(args, v)
 		return dl.param(len(args))
 	}
+	// SQLite's LIKE has no escape character unless told
+	esc := ""
+	if _, ok := dl.(liteDialect); ok {
+		esc = ` ESCAPE '\'`
+	}
 	for _, f := range fs {
 		if !known[f.Column] {
 			return "", nil, invalid("no column %q in %s", f.Column, t.Name)
@@ -707,11 +731,11 @@ func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []an
 		case "not like":
 			parts = append(parts, col+" NOT LIKE "+p(f.Value))
 		case "contains":
-			parts = append(parts, castText(dl, col)+" LIKE "+p("%"+likeEscape(f.Value)+"%"))
+			parts = append(parts, castText(dl, col)+" LIKE "+p("%"+likeEscape(f.Value)+"%")+esc)
 		case "starts":
-			parts = append(parts, castText(dl, col)+" LIKE "+p(likeEscape(f.Value)+"%"))
+			parts = append(parts, castText(dl, col)+" LIKE "+p(likeEscape(f.Value)+"%")+esc)
 		case "ends":
-			parts = append(parts, castText(dl, col)+" LIKE "+p("%"+likeEscape(f.Value)))
+			parts = append(parts, castText(dl, col)+" LIKE "+p("%"+likeEscape(f.Value))+esc)
 		case "in", "not in":
 			if len(f.Values) == 0 {
 				return "", nil, invalid("%s %s: no values", f.Column, f.Op)
@@ -951,7 +975,7 @@ func (e *sqlEngine) buildChanges(t *TableInfo, schema string, changes []Change) 
 			}
 			if len(names) == 0 {
 				b.sql = "INSERT INTO " + from + " DEFAULT VALUES"
-				if e.c.Driver != Postgres {
+				if e.c.Driver == MySQL || e.c.Driver == MariaDB {
 					b.sql = "INSERT INTO " + from + " () VALUES ()"
 				}
 				b.show = b.sql
@@ -981,7 +1005,7 @@ func literal(d Driver, v any) string {
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	case string:
 		s := strings.ReplaceAll(x, "'", "''")
-		if d != Postgres {
+		if d == MySQL || d == MariaDB {
 			s = strings.ReplaceAll(s, `\`, `\\`)
 		}
 		return "'" + s + "'"
@@ -1015,30 +1039,40 @@ func (e *sqlEngine) Apply(ctx context.Context, rq ApplyRequest) (*ApplyResult, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(e.c.Limits.TimeoutSec)*time.Second)
 	defer cancel()
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	for i, b := range bs {
-		res, err := tx.ExecContext(ctx, b.sql, b.args...)
-		if err != nil {
-			_ = tx.Rollback()
-			return nil, fmt.Errorf("%s: %w", out.SQL[i], err)
+	if e.remote != nil {
+		// one sqlite3 on the server runs them all (see liteRemote.apply)
+		if out.Affected, err = e.remote.apply(ctx, bs, out.SQL); err != nil {
+			return nil, err
 		}
-		n, _ := res.RowsAffected()
-		if !strings.HasPrefix(b.sql, "INSERT") && n != 1 {
-			_ = tx.Rollback()
-			return nil, fmt.Errorf("%s would change %d rows, not 1: nothing was changed", out.SQL[i], n)
-		}
-		out.Affected = append(out.Affected, n)
-	}
-	if err := tx.Commit(); err != nil {
+	} else if err := e.applyTx(ctx, bs, out); err != nil {
 		return nil, err
 	}
 	if e.store != nil {
 		e.store.AddHistory(e.c.ID, HistoryItem{At: time.Now().UTC(), SQL: strings.Join(out.SQL, ";\n"), Kind: KindWrite, Rows: int64(len(bs))})
 	}
 	return out, nil
+}
+
+// applyTx runs built edits in one transaction of the pool.
+func (e *sqlEngine) applyTx(ctx context.Context, bs []built, out *ApplyResult) error {
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	for i, b := range bs {
+		res, err := tx.ExecContext(ctx, b.sql, b.args...)
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("%s: %w", out.SQL[i], err)
+		}
+		n, _ := res.RowsAffected()
+		if !strings.HasPrefix(b.sql, "INSERT") && n != 1 {
+			_ = tx.Rollback()
+			return fmt.Errorf("%s would change %d rows, not 1: nothing was changed", out.SQL[i], n)
+		}
+		out.Affected = append(out.Affected, n)
+	}
+	return tx.Commit()
 }
 
 // Version is the server's name and version ("MySQL 8.0.36").

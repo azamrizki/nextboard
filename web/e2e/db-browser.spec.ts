@@ -453,6 +453,61 @@ test('a new connection in the DBeaver flow: Production is read-only', async ({ p
   await expect(tab.getByRole('button', { name: 'Row', exact: true })).toHaveCount(0);
 });
 
+test('SQLite: a file of This PC through the wizard, a Laravel enum as a list, an edit saved', async ({ page, hub }, info) => {
+  test.skip(info.project.name === 'phone', 'desktop');
+  test.setTimeout(90_000);
+  let cli = true;
+  try {
+    execFileSync('sqlite3', ['-version']);
+  } catch {
+    cli = false;
+  }
+  test.skip(!cli, 'sqlite3 makes the file');
+  const file = info.outputPath('shop.sqlite');
+  // as Laravel's migrations write an enum() on SQLite
+  execFileSync('sqlite3', [
+    file,
+    `CREATE TABLE "orders" ("id" integer primary key autoincrement not null, "status" varchar check ("status" in ('pending', 'paid')) not null default 'pending', "total" numeric not null, "paid_at" datetime);
+     INSERT INTO orders (status, total, paid_at) VALUES ('pending', 12.5, NULL), ('paid', 99, '2026-12-07 14:05:32');`,
+  ]);
+  const p = await hub.project('DB sqlite');
+  const ws = await openDatabases(page, p.id);
+  await ws.getByRole('button', { name: 'New connection' }).first().click();
+  const dlg = page.getByRole('dialog', { name: 'Select your database' });
+  await dlg.getByRole('option', { name: /SQLite/ }).click();
+  await dlg.getByRole('button', { name: 'Next ›' }).click();
+  const main = page.getByRole('dialog', { name: 'Connection settings' });
+  await expect(main.getByRole('radio', { name: 'This computer' })).toBeChecked();
+  await main.getByLabel('Database file').fill(file);
+  await shot(page, 'sqlite-file');
+  await main.getByRole('button', { name: 'Test connection…' }).click();
+  await expect(main.locator('.db-test-ok')).toContainText(/Connected · SQLite 3/, { timeout: 20_000 });
+  await main.getByRole('button', { name: 'Next ›' }).click();
+  const details = page.getByRole('dialog', { name: 'Connection details' });
+  await details.getByLabel('Connection name').fill('lite');
+  await details.getByRole('button', { name: 'Finish' }).click();
+  await expect(details).toBeHidden();
+
+  await ws.getByRole('tree', { name: 'lite schema' }).getByRole('button', { name: /^orders/ }).click({ timeout: 20_000 });
+  const tab = obj(page);
+  const foot = tab.locator('.db-foot');
+  const grid = tab.getByRole('grid', { name: 'orders rows' });
+  await expect(foot).toContainText('of 2', { timeout: 15_000 });
+  const cols = await grid.locator('.db-grid-th').evaluateAll((ths) => ths.map((th) => th.querySelector('.db-grid-th-name')?.textContent?.trim() ?? ''));
+  await grid.locator('.db-grid-row').first().locator('.db-grid-td').nth(cols.indexOf('status')).dblclick();
+  const list = page.getByRole('listbox', { name: /status/ });
+  await expect(list.getByRole('option')).toHaveText(['pending', 'paid']);
+  await list.getByRole('option', { name: 'paid' }).click();
+  await shot(page, 'sqlite-table');
+  await foot.getByRole('button', { name: 'Review SQL' }).click();
+  const review = page.getByRole('dialog', { name: 'What Save runs' });
+  await expect(review).toContainText(/UPDATE "main"."orders" SET "status" = 'paid' WHERE "id" = 1/);
+  await review.getByRole('button', { name: 'Save' }).click();
+  await expect(review).toBeHidden();
+  await expect(foot).not.toContainText('change');
+  expect(execFileSync('sqlite3', [file, 'SELECT status FROM orders ORDER BY id'], { encoding: 'utf8' }).trim()).toBe('paid\npaid');
+});
+
 test('Redis: keys by prefix, a hash, the console', async ({ page, hub }, info) => {
   test.skip(info.project.name === 'phone', 'desktop');
   test.setTimeout(60_000);

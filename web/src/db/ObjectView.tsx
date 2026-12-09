@@ -62,7 +62,7 @@ export function ObjectView({ target, tabKey, shown, onOpen, onTitle, card }: Obj
   // the status bar, while this one is in front
   useEffect(() => {
     if (!shown || !conn) return;
-    const dialect = conn.driver === 'postgres' ? 'PostgreSQL' : conn.driver === 'mariadb' ? 'MariaDB' : 'MySQL';
+    const dialect = conn.driver === 'postgres' ? 'PostgreSQL' : conn.driver === 'mariadb' ? 'MariaDB' : conn.driver === 'sqlite' ? 'SQLite' : 'MySQL';
     setDbStatus({
       tab: tabKey,
       dot: st?.error ? 'err' : st?.connected ? 'ok' : 'off',

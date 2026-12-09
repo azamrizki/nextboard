@@ -99,6 +99,8 @@ func dbDialectName(c dbx.Connection) string {
 		return "PostgreSQL"
 	case dbx.MariaDB:
 		return "MariaDB"
+	case dbx.SQLite:
+		return "SQLite"
 	case dbx.Redis, dbx.Valkey:
 		return "Redis"
 	}
@@ -306,7 +308,7 @@ func (s *Server) handleDBAISQL(w http.ResponseWriter, r *http.Request, _ *princi
 		plan := ""
 		stmts := dbx.Split(b.SQL, c.Driver)
 		if len(stmts) == 1 && dbx.Classify(stmts[0], c.Driver).Kind == dbx.KindRead {
-			if res, err := e.Run(r.Context(), dbx.RunOpts{SQL: "EXPLAIN " + stmts[0], ReadOnly: true, MaxRows: 50, Schema: current, Who: "SmartDB"}); err == nil {
+			if res, err := e.Run(r.Context(), dbx.RunOpts{SQL: c.Driver.Explain() + stmts[0], ReadOnly: true, MaxRows: 50, Schema: current, Who: "SmartDB"}); err == nil {
 				plan = dbResultText(res, nil)
 			}
 		}

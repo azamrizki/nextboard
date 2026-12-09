@@ -1,6 +1,6 @@
 // The database browser's shapes (docs/API-db.md), as the hub sends them.
 
-export type Driver = 'mysql' | 'mariadb' | 'postgres' | 'redis' | 'valkey';
+export type Driver = 'mysql' | 'mariadb' | 'postgres' | 'sqlite' | 'redis' | 'valkey';
 export type Env = 'local' | 'development' | 'staging' | 'production';
 export type ReachKind = 'direct' | 'machine' | 'ssh';
 export type HopAuth = 'password' | 'key' | 'agent';
@@ -68,6 +68,10 @@ export interface Connection {
   tls: TLSMode;
   props?: Record<string, string>;
   redisDb?: number;
+  /** SQLite: the database file, on This PC (reach direct) or on the server the reach leads to */
+  file?: string;
+  /** SQLite: PRAGMA foreign_keys (on when absent) */
+  foreignKeys?: boolean;
   reach: Reach;
   security: Security;
   agents: Agents;
@@ -351,19 +355,21 @@ export interface DbRequest {
   isError?: boolean;
 }
 
-export const isSQL = (d: Driver) => d === 'mysql' || d === 'mariadb' || d === 'postgres';
+export const isSQL = (d: Driver) => d === 'mysql' || d === 'mariadb' || d === 'postgres' || d === 'sqlite';
 export const isKV = (d: Driver) => d === 'redis' || d === 'valkey';
+/** a database that is a file (SQLite): no server, host or user */
+export const isFile = (d: Driver) => d === 'sqlite';
 
 export const DRIVERS: { id: Driver; label: string; mark: string; sub: string; port: number }[] = [
   { id: 'mysql', label: 'MySQL', mark: 'My', sub: '5.7, 8.x, 9.x', port: 3306 },
   { id: 'mariadb', label: 'MariaDB', mark: 'Ma', sub: '10.x, 11.x', port: 3306 },
   { id: 'postgres', label: 'PostgreSQL', mark: 'Pg', sub: '9.6 and newer', port: 5432 },
+  { id: 'sqlite', label: 'SQLite', mark: 'Sq', sub: 'a file, here or on a server', port: 0 },
   { id: 'redis', label: 'Redis', mark: 'Rd', sub: '6, 7, 8', port: 6379 },
   { id: 'valkey', label: 'Valkey', mark: 'Vk', sub: '7, 8', port: 6379 },
 ];
 
 export const LATER_DRIVERS = [
-  { mark: 'Sq', label: 'SQLite', sub: 'a file on a machine' },
   { mark: 'Ms', label: 'SQL Server', sub: '2017 and newer' },
   { mark: 'Mo', label: 'MongoDB', sub: 'documents' },
   { mark: 'Ch', label: 'ClickHouse', sub: 'analytics' },

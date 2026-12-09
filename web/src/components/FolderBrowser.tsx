@@ -21,11 +21,14 @@ interface FolderBrowserProps {
   title?: string;
   /** Label of the folder button (default "Use this folder"). */
   chooseLabel?: string;
+  /** File mode: label of the file button (default "Add file"); noFolder leaves out the folder button. */
+  fileLabel?: string;
+  noFolder?: boolean;
   /** Above the path bar: the part picker of a project of several parts ("File from project"). */
   top?: ReactNode;
 }
 
-export function FolderBrowser({ machineId, machineName, initialPath, onChoose, onClose, onChooseFile, title, chooseLabel, top }: FolderBrowserProps) {
+export function FolderBrowser({ machineId, machineName, initialPath, onChoose, onClose, onChooseFile, title, chooseLabel, fileLabel, noFolder, top }: FolderBrowserProps) {
   const [listing, setListing] = useState<DirListing | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [pathInput, setPathInput] = useState(initialPath);
@@ -92,16 +95,18 @@ export function FolderBrowser({ machineId, machineName, initialPath, onChoose, o
           </Button>
           {onChooseFile ? (
             <>
-              <Button variant="secondary" icon="folderOpen" disabled={!listing || loading} onClick={() => listing && onChoose(listing.path)}>
-                {chooseLabel ?? 'Add folder card'}
-              </Button>
+              {!noFolder && (
+                <Button variant="secondary" icon="folderOpen" disabled={!listing || loading} onClick={() => listing && onChoose(listing.path)}>
+                  {chooseLabel ?? 'Add folder card'}
+                </Button>
+              )}
               <Button
                 variant="primary"
                 icon="plus"
                 disabled={!listing || loading || !selected}
                 onClick={() => listing && selected && onChooseFile(join(listing.path, selected))}
               >
-                Add file
+                {fileLabel ?? 'Add file'}
               </Button>
             </>
           ) : (

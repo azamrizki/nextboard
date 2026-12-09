@@ -77,8 +77,8 @@ func (e *sqlEngine) Export(ctx context.Context, rq ExportRequest, w io.Writer) e
 		return err
 	}
 	defer conn.Close()
-	if rq.Schema != "" {
-		if _, err := conn.ExecContext(ctx, e.dl.useSQL(rq.Schema)); err != nil {
+	if q := e.dl.useSQL(rq.Schema); rq.Schema != "" && q != "" {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
 			return err
 		}
 	}

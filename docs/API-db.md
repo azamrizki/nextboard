@@ -1,6 +1,6 @@
 # Database browser
 
-A database client of the hub's own, in the spirit of DBeaver and TablePlus: a project's MySQL, MariaDB, PostgreSQL, Redis and Valkey connections, their tables and keys, an SQL editor, and SmartDB (the owner's agent CLI reading the database for them). The hub connects; a browser never reaches a database. Package `internal/dbx`, handlers `internal/server/h_db.go`, `h_db_agents.go` (agent tools and approvals), `h_db_ai.go` (SmartDB); client `web/src/db/`: the Code view's Databases side view (`db/Side.tsx`: a tree per connection, its databases, PostgreSQL's schemas, their tables) whose tables, queries and Redis keys open as editor tabs (`studio/code/tools/DbTool.tsx`, a `db` tool tab whose argument says what it shows, `db/tabs.ts`), and the board's Database card (`board/tiles/DatabaseTile.tsx`).
+A database client of the hub's own, in the spirit of DBeaver and TablePlus: a project's MySQL, MariaDB, PostgreSQL, SQLite, Redis and Valkey connections, their tables and keys, an SQL editor, and SmartDB (the owner's agent CLI reading the database for them). The hub connects; a browser never reaches a database. Package `internal/dbx`, handlers `internal/server/h_db.go`, `h_db_agents.go` (agent tools and approvals), `h_db_ai.go` (SmartDB); client `web/src/db/`: the Code view's Databases side view (`db/Side.tsx`: a tree per connection, its databases, PostgreSQL's schemas, their tables) whose tables, queries and Redis keys open as editor tabs (`studio/code/tools/DbTool.tsx`, a `db` tool tab whose argument says what it shows, `db/tabs.ts`), and the board's Database card (`board/tiles/DatabaseTile.tsx`).
 
 ## Model
 
@@ -33,7 +33,7 @@ Files under the data folder (0600, written atomically):
 }
 ```
 
-- **`driver`**: `mysql`, `mariadb`, `postgres`, `redis`, `valkey`. MySQL covers TiDB and PlanetScale; PostgreSQL covers Supabase, Neon and CockroachDB.
+- **`driver`**: `mysql`, `mariadb`, `postgres`, `sqlite`, `redis`, `valkey`. MySQL covers TiDB and PlanetScale; PostgreSQL covers Supabase, Neon and CockroachDB. SQLite is a file (below).
 - **`env`** (the connection type): `local`, `development`, `staging`, `production`. Its colour marks every tab and card. A new connection takes the type's **Security** defaults, which the owner can change for that connection:
 
   | Type | Read-only | Confirm SQL that writes | Confirm grid edits |
@@ -55,6 +55,23 @@ A tunnel is a chain of hops, the last one the SSH server that reaches the databa
 Host keys are checked against This PC's `~/.ssh/known_hosts`, or the hop's pinned `hostKey` fingerprint. An unknown key fails the test with `hostKey {hop, host, fingerprint, keyType, changed: false}`; the owner checks it and trusts it (`POST /api/dbs/{id}/trust`, or the wizard pins it before saving). A changed key (`changed: true`) is refused until the owner trusts the new one. Keep-alives go every `keepAliveSec`; an idle connection closes after 10 minutes, 30 when it keeps a local port open.
 
 **`openLocal`**: the tunnel also listens on `127.0.0.1:localPort` of This PC while it is up, so that tools and agents there (`php artisan`, `prisma`, a desktop client) reach the database. Off by default.
+
+### SQLite
+
+A SQLite connection is a file: **`file`** is its path (`~/…` is the home folder), and `host`, `port`, `user`, the password, `tls` and `props` mean nothing (the hub empties them). It is one database, `main` (`database` and `databases` are always that); there are no schemas and no routines. **`foreignKeys`** (on when absent) turns SQLite's checks of foreign keys on (`PRAGMA foreign_keys`); `security.readOnly` also opens the file read-only. Statements that wait on a lock wait up to 5 s (`busy_timeout`).
+
+```json
+{ "driver": "sqlite", "file": "/var/www/shop/database/database.sqlite", "foreignKeys": true, "reach": { "kind": "machine", "machineId": "m_ab12cd34" } }
+```
+
+- **On This PC** (`reach.kind: direct`): `file` is a full path, opened by the hub itself (`modernc.org/sqlite`, pure Go; never created: a missing file is an error). A read-only transaction is read-only for SQLite too (`PRAGMA query_only`).
+- **On a server** (`machine`, or `ssh` with its hops or a `Host` of `~/.ssh/config`): the server's own `sqlite3` (3.22 or newer) reads the file there, over an SSH channel, the SQL on its stdin: nothing is copied and nothing is forwarded (`remoteHost`, `remotePort`, `openLocal` are emptied). `file` may be relative to the SSH user's home. Each statement is one run of `sqlite3`, so:
+  - `BEGIN`, `START`, `SAVEPOINT` and `RELEASE` are refused in the SQL editor (`400`): a transaction cannot stay open between runs, and each statement commits by itself. A dangerous statement still waits for `finish`: it runs inside `BEGIN … ROLLBACK` to count its rows, then again inside `BEGIN … COMMIT` when committed.
+  - Grid edits (`apply`) run as one `sqlite3`, all inside `BEGIN … COMMIT`; after each UPDATE or DELETE a check stops `sqlite3` before the `COMMIT` unless exactly one row changed, so nothing is changed.
+  - Parameters are written into the SQL as literals. A line of SQL that starts with `.` is refused (`sqlite3` would take it for one of its commands). With `sqlite3` 3.37 or newer it runs with `-safe` (no `.shell`, `readfile()`, `writefile()`, `ATTACH`); with an older one those are refused by the hub. Cancelling a statement ends its `sqlite3` (the channel is signalled and closed).
+  - Column types of a result are not known (a table's are, from its structure); a BLOB comes whole. A missing `sqlite3` says `sqlite3 is not installed on the server`; a missing file, `no such file on the server`.
+
+Structure comes from `sqlite_master` and the `PRAGMA`s `table_info`, `index_list`, `index_info` and `foreign_key_list`: an `INTEGER PRIMARY KEY` is the rowid (`extra: auto_increment`, shown with a `PRIMARY` index), foreign keys are named `<table>_fk<n>`, `ddl` is the `CREATE` statements of the table, its indexes and triggers, and `rows` the largest rowid (−1 for a table `WITHOUT ROWID`). The `CHECK`s of the `CREATE TABLE` give a text column its `values` (Laravel's `enum()` on SQLite, `varchar check ("status" in ('a', 'b'))`). In the editor `PRAGMA name` and `PRAGMA table_info(t)` read and `PRAGMA name = value` writes; a `CREATE TRIGGER … BEGIN …; END` is one statement; `EXPLAIN` is `EXPLAIN QUERY PLAN`. A Laravel `.env` with `DB_CONNECTION=sqlite` is detected, its file `DB_DATABASE` or `database/database.sqlite` of the app; `DATABASE_URL=sqlite:///path` too.
 
 ## Endpoints
 
@@ -78,7 +95,7 @@ All need a signed-in owner; bodies are JSON (at most 1 MB).
 | `POST /api/dbs/{id}/rows` | `{database?, schema, table, filters, where, sort, offset, limit}` → `{columns, rows, total, ms, sql}`. Filters `{column, op, value?, values?}` with `op` `= != < <= > >= like` `not like` `contains starts ends` `in` `not in` `null` `not null` `between`; `where` is raw SQL without `;`. `total` −1 when not counted in time |
 | `POST /api/dbs/{id}/run` | `{session, sql, database?, schema?, confirmed?, confirmName?, maxRows?}` → `{results: [{sql, kind, columns, rows, truncated, affected, ms, error, pending, notice}]}`. One result per statement |
 | `POST /api/dbs/{id}/sessions/{sid}/finish` | `{commit, database?}`: commits or rolls back the session's open transaction (on PostgreSQL a session lives in its database's pool) |
-| `POST /api/dbs/{id}/sessions/{sid}/cancel?database=` | `{stopped}`: stops what the session runs (`KILL QUERY` on MySQL, the driver's cancel request on PostgreSQL) |
+| `POST /api/dbs/{id}/sessions/{sid}/cancel?database=` | `{stopped}`: stops what the session runs (`KILL QUERY` on MySQL, the driver's cancel request on PostgreSQL, an interrupt on SQLite, the end of `sqlite3` over SSH) |
 | `POST /api/dbs/{id}/apply` | Grid edits: `{database?, schema, table, changes: [{op: update|insert|delete, key, set}], preview?, confirmed?}` → `{sql, affected}`. One transaction; an UPDATE or DELETE that would touch other than exactly one row rolls all of it back |
 | `POST /api/dbs/{id}/export` | `{rows: <rows request>} | {sql, database?, schema}`, `format` `csv`, `json` or `sql` (INSERTs), `table?` → the file, streamed from a read-only transaction, at most 1,000,000 rows |
 | `GET /api/dbs/{id}/history?limit=` | `{items: [{at, sql, kind, rows, ms, error, who}]}` |
@@ -105,7 +122,7 @@ Every statement is classified before it runs (`dbx.Classify`): `read`, `write`, 
 |---|---|
 | A read-only connection, anything but a read | `403 read_only`. Reads also run in a read-only transaction |
 | `confirmWrites`, writes not yet confirmed | `409 confirm` with `statements`; again with `confirmed: true` |
-| Dangerous, always, whatever the connection allows | `409 confirm_name` with `statements` and `rows` (an estimate, −1 unknown); again with `confirmName` = the connection's name. It then runs in a transaction that waits (`pending: true`, a `notice` with the rows touched) for `finish`. MySQL commits DDL at once, and says so |
+| Dangerous, always, whatever the connection allows | `409 confirm_name` with `statements` and `rows` (an estimate, −1 unknown); again with `confirmName` = the connection's name. It then runs in a transaction that waits (`pending: true`, a `notice` with the rows touched) for `finish`. MySQL commits DDL at once, and says so (PostgreSQL and SQLite roll it back) |
 | A connection that does not save its password | `409 password_needed` |
 | A driver's error | `422` with the server's message and what to do about it |
 
@@ -136,4 +153,4 @@ On `/api/events`: `db` (`{connection, status}` created or changed), `dbRemoved` 
 
 ## Tests
 
-`go test ./internal/dbx` (statements, filters, grid edits, masking, `.env` detection, Redis on miniredis, SSH tunnels on in-process servers). `make test-db` runs the real-server tests against throwaway MySQL 8.4 and PostgreSQL 18 containers it starts and removes (`scripts/db-test.sh`, Docker). `web/e2e/db-browser.spec.ts` runs the browser against throwaway PostgreSQL and Redis containers of its own, and is skipped without Docker.
+`go test ./internal/dbx` (statements, filters, grid edits, masking, `.env` detection, Redis on miniredis, SSH tunnels on in-process servers, SQLite files in the hub and through `sqlite3` when it is installed). With `NEXTBOARD_SSHD_TEST=1` it also reads a SQLite file through a throwaway OpenSSH `sshd` on loopback. `make test-db` runs the real-server tests against throwaway MySQL 8.4 and PostgreSQL 18 containers it starts and removes (`scripts/db-test.sh`, Docker). `web/e2e/db-browser.spec.ts` runs the browser against throwaway PostgreSQL and Redis containers of its own, and is skipped without Docker.

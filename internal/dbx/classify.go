@@ -37,13 +37,40 @@ type lexOpts struct {
 	hash      bool // MySQL # comments
 	dollar    bool // PostgreSQL $tag$ strings
 	backslash bool // MySQL \ escapes in strings
+	bracket   bool // SQLite [identifiers]
+	trigger   bool // SQLite CREATE TRIGGER … BEGIN …; END is one statement
 }
 
 func lexFor(d Driver) lexOpts {
-	if d == Postgres {
+	switch d {
+	case Postgres:
 		return lexOpts{dollar: true}
+	case SQLite:
+		return lexOpts{backtick: true, bracket: true, trigger: true}
 	}
 	return lexOpts{backtick: true, hash: true, backslash: true}
+}
+
+// skipBracket skips a SQLite [identifier].
+func skipBracket(s string, i int) int {
+	if j := strings.IndexByte(s[i+1:], ']'); j >= 0 {
+		return i + j + 2
+	}
+	return len(s)
+}
+
+// openTrigger says a statement so far is a CREATE TRIGGER whose body has not ended yet (its
+// last word is not END), so a ; inside it does not end it.
+func openTrigger(s string, o lexOpts) bool {
+	ws := words(s, o)
+	if len(ws) < 2 || ws[0].text != "CREATE" {
+		return false
+	}
+	j := 1
+	if ws[j].text == "TEMP" || ws[j].text == "TEMPORARY" {
+		j++
+	}
+	return j < len(ws) && ws[j].text == "TRIGGER" && ws[len(ws)-1].text != "END"
 }
 
 // Split cuts a script into statements on the semicolons outside strings, identifiers and
@@ -71,6 +98,10 @@ func Split(script string, d Driver) []string {
 			}
 		case c == '$' && o.dollar:
 			i = skipDollar(script, i)
+		case c == '[' && o.bracket:
+			i = skipBracket(script, i)
+		case c == ';' && o.trigger && openTrigger(script[start:i], o):
+			i++
 		case c == ';':
 			if s := strings.TrimSpace(script[start:i]); s != "" {
 				out = append(out, s)
@@ -156,6 +187,11 @@ func words(s string, o lexOpts) []word {
 		case c == '"' || (c == '`' && o.backtick):
 			j := skipQuoted(s, i, c, false)
 			id := strings.Trim(s[i:j], string(c))
+			out = append(out, word{text: id, raw: id, depth: depth, pos: i})
+			i = j
+		case c == '[' && o.bracket:
+			j := skipBracket(s, i)
+			id := strings.TrimSuffix(s[i+1:j], "]")
 			out = append(out, word{text: id, raw: id, depth: depth, pos: i})
 			i = j
 		case c == '-' && i+1 < n && s[i+1] == '-':
@@ -353,8 +389,41 @@ func Classify(sql string, d Driver) Stmt {
 		if verb == "ANALYZE" && d == MySQL {
 			st.Kind = KindRead // ANALYZE TABLE only refreshes statistics
 		}
+	case verb == "PRAGMA" && d == SQLite:
+		st.Kind = pragmaKind(sql, ws)
 	}
 	return st
+}
+
+// pragmas that only tell, whatever argument they are given
+var readPragmas = set("TABLE_INFO", "TABLE_XINFO", "TABLE_LIST", "INDEX_INFO", "INDEX_XINFO", "INDEX_LIST", "FOREIGN_KEY_LIST",
+	"FOREIGN_KEY_CHECK", "INTEGRITY_CHECK", "QUICK_CHECK", "DATABASE_LIST", "COLLATION_LIST", "FUNCTION_LIST", "MODULE_LIST",
+	"PRAGMA_LIST", "COMPILE_OPTIONS", "STATS")
+
+// pragmas that act even without an argument
+var actPragmas = set("OPTIMIZE", "WAL_CHECKPOINT", "INCREMENTAL_VACUUM", "SHRINK_MEMORY")
+
+// pragmaKind says whether a SQLite PRAGMA only reads (PRAGMA user_version, PRAGMA
+// table_info(t)) or sets something (PRAGMA foreign_keys = OFF, PRAGMA optimize).
+func pragmaKind(sql string, ws []word) Kind {
+	if len(ws) < 2 {
+		return KindRead
+	}
+	name := ws[1].text
+	if i := strings.LastIndexByte(name, '.'); i >= 0 { // schema.name
+		name = name[i+1:]
+	}
+	if actPragmas[name] {
+		return KindWrite
+	}
+	if readPragmas[name] {
+		return KindRead
+	}
+	rest := strings.TrimSpace(sql[ws[1].pos+len(ws[1].raw):])
+	if rest == "" || strings.HasPrefix(rest, ";") {
+		return KindRead
+	}
+	return KindWrite // PRAGMA name = value, PRAGMA name(value)
 }
 
 // userVar says a word is a MySQL user variable (@x), not a system one (@@x).

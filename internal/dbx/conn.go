@@ -7,6 +7,7 @@ package dbx
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -19,15 +20,24 @@ const (
 	MySQL    Driver = "mysql"
 	MariaDB  Driver = "mariadb"
 	Postgres Driver = "postgres"
+	SQLite   Driver = "sqlite"
 	Redis    Driver = "redis"
 	Valkey   Driver = "valkey"
 )
 
 // Drivers are the ones built in, in the order the wizard shows them.
-var Drivers = []Driver{MySQL, MariaDB, Postgres, Redis, Valkey}
+var Drivers = []Driver{MySQL, MariaDB, Postgres, SQLite, Redis, Valkey}
 
 // IsSQL says the driver speaks SQL (tables, rows, statements).
-func (d Driver) IsSQL() bool { return d == MySQL || d == MariaDB || d == Postgres }
+func (d Driver) IsSQL() bool { return d == MySQL || d == MariaDB || d == Postgres || d == SQLite }
+
+// Explain is what goes before a statement to see its plan.
+func (d Driver) Explain() string {
+	if d == SQLite {
+		return "EXPLAIN QUERY PLAN "
+	}
+	return "EXPLAIN "
+}
 
 // IsKV says the driver is a key-value store (keys, values, commands).
 func (d Driver) IsKV() bool { return d == Redis || d == Valkey }
@@ -185,6 +195,11 @@ type Connection struct {
 	TLS          string            `json:"tls"`
 	Props        map[string]string `json:"props,omitempty"`
 	RedisDB      int               `json:"redisDb,omitempty"`
+	// File is a SQLite database file: on This PC (reach direct) or on the server the reach leads
+	// to (machine, ssh); ~ is the home folder.
+	File string `json:"file,omitempty"`
+	// ForeignKeys turns on SQLite's checks of foreign keys (PRAGMA foreign_keys); on when absent.
+	ForeignKeys *bool `json:"foreignKeys,omitempty"`
 
 	Reach    Reach    `json:"reach"`
 	Security Security `json:"security"`
@@ -214,9 +229,10 @@ type DatabaseSel struct {
 // systemDBs are MySQL's own databases.
 var systemDBs = []string{"information_schema", "mysql", "performance_schema", "sys"}
 
-// IsSystemDB says a database is the server's own (MySQL and MariaDB; PostgreSQL has none to hide).
+// IsSystemDB says a database is the server's own (MySQL and MariaDB; PostgreSQL and SQLite have
+// none to hide).
 func IsSystemDB(d Driver, name string) bool {
-	if d == Postgres {
+	if d == Postgres || d == SQLite {
 		return false
 	}
 	for _, s := range systemDBs {
@@ -228,10 +244,13 @@ func IsSystemDB(d Driver, name string) bool {
 }
 
 // MainDatabase is the database used when none is named: "" on MySQL with none set (the
-// session's own), postgres on PostgreSQL.
+// session's own), postgres on PostgreSQL, main on SQLite.
 func (c Connection) MainDatabase() string {
 	if c.Driver == Postgres {
 		return orDefault(c.Database, "postgres")
+	}
+	if c.Driver == SQLite {
+		return "main"
 	}
 	return c.Database
 }
@@ -249,6 +268,11 @@ func (c Connection) Shows(name string) bool {
 func migrateDatabases(c *Connection) {
 	if !c.Driver.IsSQL() {
 		c.Databases, c.ShowAll = DatabaseSel{}, false
+		return
+	}
+	if c.Driver == SQLite {
+		// one file, one database
+		c.Database, c.Databases, c.ShowAll = "main", DatabaseSel{Mode: DatabasesOnly, List: []string{"main"}}, false
 		return
 	}
 	if c.Databases.Mode == "" {
@@ -328,7 +352,14 @@ func normalize(c *Connection) error {
 	c.Database = strings.TrimSpace(c.Database)
 	c.User = strings.TrimSpace(c.User)
 	if !slices.Contains(Drivers, c.Driver) {
-		return invalid("driver: one of mysql, mariadb, postgres, redis, valkey")
+		return invalid("driver: one of mysql, mariadb, postgres, sqlite, redis, valkey")
+	}
+	if c.Driver == SQLite {
+		if err := normalizeSQLite(c); err != nil {
+			return err
+		}
+	} else {
+		c.File, c.ForeignKeys = "", nil
 	}
 	if c.Name == "" {
 		c.Name = c.Database
@@ -345,13 +376,13 @@ func normalize(c *Connection) error {
 	if !slices.Contains(envs, c.Env) {
 		return invalid("env: local, development, staging or production")
 	}
-	if c.Host == "" {
+	if c.Host == "" && c.Driver != SQLite {
 		c.Host = "127.0.0.1"
 	}
 	if c.Port == 0 {
 		c.Port = c.Driver.DefaultPort()
 	}
-	if c.Port < 1 || c.Port > 65535 {
+	if (c.Port < 1 || c.Port > 65535) && c.Driver != SQLite {
 		return invalid("port: 1 to 65535")
 	}
 	switch c.TLS {
@@ -372,6 +403,10 @@ func normalize(c *Connection) error {
 	}
 	if err := normalizeReach(&c.Reach); err != nil {
 		return err
+	}
+	if c.Driver == SQLite {
+		// nothing is forwarded: sqlite3 runs on the server
+		c.Reach.RemoteHost, c.Reach.RemotePort, c.Reach.OpenLocal, c.Reach.LocalPort = "", 0, false, 0
 	}
 	switch c.Agents.Access {
 	case "":
@@ -410,6 +445,32 @@ func normalize(c *Connection) error {
 	}
 	if c.Limits.PageSize < 10 || c.Limits.PageSize > 5000 {
 		return invalid("limits.pageSize: 10 to 5000")
+	}
+	return nil
+}
+
+// normalizeSQLite checks the file of a SQLite connection; host, port, user and password mean
+// nothing there.
+func normalizeSQLite(c *Connection) error {
+	c.File = strings.TrimSpace(c.File)
+	switch {
+	case c.File == "":
+		return invalid("file: the path of the database file")
+	case len(c.File) > 1024:
+		return invalid("file: at most 1024 characters")
+	case strings.ContainsAny(c.File, "\x00\n\r"):
+		return invalid("file: one line")
+	case strings.HasPrefix(c.File, "-"):
+		return invalid("file: a path, not starting with -")
+	case (c.Reach.Kind == "" || c.Reach.Kind == ReachDirect) && !strings.HasPrefix(c.File, "/") && c.File != "~" && !strings.HasPrefix(c.File, "~/"):
+		return invalid("file: a full path on This PC (/… or ~/…)")
+	}
+	if c.Name == "" {
+		c.Name = path.Base(c.File)
+	}
+	c.Host, c.Port, c.User, c.TLS, c.SavePassword, c.RedisDB, c.Props = "", 0, "", TLSOff, true, 0, nil
+	if c.ForeignKeys == nil {
+		c.ForeignKeys = yes()
 	}
 	return nil
 }

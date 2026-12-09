@@ -31,11 +31,11 @@ const (
 )
 
 var dbToolList = []map[string]any{
-	{"name": "db_connections", "description": "List the project's database connections you may use: id, name, driver (mysql, mariadb, postgres, redis, valkey), environment, and what you may do (read, ask to write, write). Use the id or the name in the other db_ tools.",
+	{"name": "db_connections", "description": "List the project's database connections you may use: id, name, driver (mysql, mariadb, postgres, sqlite, redis, valkey), environment, and what you may do (read, ask to write, write). Use the id or the name in the other db_ tools.",
 		"annotations": map[string]any{"readOnlyHint": true}, "inputSchema": toolSchema([]string{}, map[string]any{})},
 	{"name": "db_schema", "description": "List the databases an SQL connection shows, and the tables, views and routines of one of them (PostgreSQL: of one schema), with row estimates; for Redis, the server's databases and key counts.",
 		"annotations": map[string]any{"readOnlyHint": true},
-		"inputSchema": toolSchema([]string{"connection"}, map[string]any{"connection": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string", "description": "PostgreSQL: a schema of the database (public when empty); MySQL: the same as database"}})},
+		"inputSchema": toolSchema([]string{"connection"}, map[string]any{"connection": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string", "description": "PostgreSQL: a schema of the database (public when empty); MySQL: the same as database; SQLite: empty (main)"}})},
 	{"name": "db_table", "description": "The structure of a table: columns with types, keys, indexes, foreign keys and the tables that point to it.",
 		"annotations": map[string]any{"readOnlyHint": true},
 		"inputSchema": toolSchema([]string{"connection", "table"}, map[string]any{"connection": map[string]any{"type": "string"}, "table": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string"}})},
@@ -270,7 +270,7 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 			if len(stmts) != 1 {
 				return "explain one statement", true
 			}
-			sql = "EXPLAIN " + stmts[0]
+			sql = c.Driver.Explain() + stmts[0]
 		}
 		return s.dbAgentRead(ctx, t, c, who, sql, dbPlace{a.Database, a.Schema}, a.MaxRows)
 	case "db_execute":

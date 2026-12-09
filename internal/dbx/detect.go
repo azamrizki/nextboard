@@ -79,9 +79,17 @@ func envName(e map[string]string) Env {
 	return EnvLocal
 }
 
-// fromURL reads mysql://, postgres:// or redis:// URLs; the password comes back apart.
+// fromURL reads mysql://, postgres://, redis:// or sqlite: URLs; the password comes back apart.
 func fromURL(raw string) (Connection, string, bool) {
 	u, err := url.Parse(raw)
+	if err == nil && (strings.EqualFold(u.Scheme, "sqlite") || strings.EqualFold(u.Scheme, "sqlite3")) {
+		// sqlite:///full/path or sqlite:relative/path
+		f := orDefault(u.Opaque, u.Path)
+		if u.Host != "" {
+			f = u.Host + u.Path
+		}
+		return Connection{Driver: SQLite, File: f}, "", f != "" && !strings.Contains(f, ":memory:")
+	}
 	if err != nil || u.Host == "" {
 		return Connection{}, "", false
 	}
@@ -126,7 +134,10 @@ func fromEnv(e map[string]string) []struct {
 		kind string
 	}
 	var out []item
-	if d := strings.ToLower(e["DB_CONNECTION"]); d != "" && e["DB_DATABASE"] != "" {
+	if strings.EqualFold(e["DB_CONNECTION"], "sqlite") && e["DB_DATABASE"] != ":memory:" {
+		// Laravel: DB_DATABASE is the file; database/database.sqlite of the app when not set
+		out = append(out, item{Connection{Driver: SQLite, File: e["DB_DATABASE"]}, "", "db"})
+	} else if d := strings.ToLower(e["DB_CONNECTION"]); d != "" && e["DB_DATABASE"] != "" {
 		c := Connection{Host: e["DB_HOST"], Database: e["DB_DATABASE"], User: e["DB_USERNAME"]}
 		c.Port, _ = strconv.Atoi(e["DB_PORT"])
 		switch d {
@@ -161,6 +172,9 @@ func fromEnv(e map[string]string) []struct {
 		out = append(out, item{c, pw, "redis"})
 	}
 	for i := range out {
+		if out[i].c.Driver == SQLite {
+			continue
+		}
 		if out[i].c.Host == "" || strings.EqualFold(out[i].c.Host, "localhost") {
 			out[i].c.Host = "127.0.0.1"
 		}
@@ -206,12 +220,16 @@ func Detect(ctx context.Context, folders []Folder) []Candidate {
 				c := it.c
 				c.Env = envName(env)
 				c.Name = orDefault(c.Database, strings.ToLower(string(c.Driver)))
+				if c.Driver == SQLite {
+					c.File = liteEnvFile(path.Dir(file), c.File)
+					c.Name = path.Base(c.File)
+				}
 				if f.Local {
 					c.Reach = Reach{Kind: ReachDirect}
 				} else {
 					c.Reach = Reach{Kind: ReachMachine, MachineID: f.MachineID}
 				}
-				key := f.MachineID + "|" + string(c.Driver) + "|" + c.Host + "|" + strconv.Itoa(c.Port) + "|" + c.Database + "|" + c.User
+				key := f.MachineID + "|" + string(c.Driver) + "|" + c.Host + "|" + strconv.Itoa(c.Port) + "|" + c.Database + "|" + c.User + "|" + c.File
 				if seen[key] {
 					continue
 				}
@@ -230,6 +248,17 @@ func Detect(ctx context.Context, folders []Folder) []Candidate {
 		}
 	}
 	return out
+}
+
+// liteEnvFile resolves the SQLite file a .env names, from the folder of the .env.
+func liteEnvFile(dir, f string) string {
+	switch {
+	case f == "":
+		return path.Join(dir, "database", "database.sqlite")
+	case strings.HasPrefix(f, "/") || f == "~" || strings.HasPrefix(f, "~/"):
+		return f
+	}
+	return path.Join(dir, f)
 }
 
 // DetectedPassword reads again the password a candidate's file holds.

@@ -6,6 +6,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
 import { Button } from '../components/Button';
+import { FolderBrowser } from '../components/FolderBrowser';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
@@ -20,6 +21,7 @@ import {
   driverOf,
   DRIVERS,
   ENVS,
+  isFile,
   isKV,
   LATER_DRIVERS,
   type Activity,
@@ -74,11 +76,12 @@ export function tunnelProblem(c: Connection): string {
   if (r.kind === 'machine') return r.machineId ? '' : 'SSH tunnel: choose the machine it goes through.';
   if (r.kind !== 'ssh' || r.configHost?.trim()) return '';
   const hops = r.hops ?? [];
-  if (hops.length === 0) return 'SSH tunnel: fill in the SSH server, or untick Use SSH tunnel.';
+  const off = isFile(c.driver) ? 'or choose This computer' : 'or untick Use SSH tunnel';
+  if (hops.length === 0) return `SSH tunnel: fill in the SSH server, ${off}.`;
   const last = hops.length - 1;
   for (let i = 0; i < hops.length; i++) {
     if (!hops[i].host.trim() || !hops[i].user.trim()) {
-      return `SSH tunnel: fill in the host and user name of ${i === last ? 'the SSH server' : `jump server ${i + 1}`}, or untick Use SSH tunnel.`;
+      return `SSH tunnel: fill in the host and user name of ${i === last ? 'the SSH server' : `jump server ${i + 1}`}, ${off}.`;
     }
   }
   return '';
@@ -97,6 +100,9 @@ export function NewConnection({ projectId, onClose, onDone }: { projectId: strin
 
   const pick = (d: Driver) => {
     const c = { ...f.c, driver: d, port: driverOf(d).port };
+    // a file has no server: the tunnel's way stays, host and user go
+    if (isFile(d)) Object.assign(c, { host: '', user: '', foreignKeys: c.foreignKeys ?? true });
+    else if (!c.host) c.host = '127.0.0.1';
     setF({ ...f, c });
   };
 
@@ -111,7 +117,7 @@ export function NewConnection({ projectId, onClose, onDone }: { projectId: strin
   // what the tunnel misses shows on its tab
   const toTunnel = () => {
     setStep(2);
-    setTab('ssh');
+    setTab(isFile(f.c.driver) ? 'main' : 'ssh');
   };
 
   const runTest = async () => {
@@ -158,7 +164,7 @@ export function NewConnection({ projectId, onClose, onDone }: { projectId: strin
   };
 
   const title = step === 1 ? 'Select your database' : step === 2 ? 'Connection settings' : 'Connection details';
-  const desc = step === 1 ? 'Create a connection of this project. You can change the driver later.' : step === 2 ? `${driverOf(f.c.driver).label} connection settings: the server and how to reach it.` : 'Name, type and what may be done on this connection.';
+  const desc = step === 1 ? 'Create a connection of this project. You can change the driver later.' : step === 2 ? `${driverOf(f.c.driver).label} connection settings: ${isFile(f.c.driver) ? 'the file and where it is' : 'the server and how to reach it'}.` : 'Name, type and what may be done on this connection.';
 
   return (
     <Modal title={title} icon="database" size="lg" onClose={onClose} className="db-dialog"
@@ -190,7 +196,7 @@ export function NewConnection({ projectId, onClose, onDone }: { projectId: strin
       {step === 1 && <SelectPage projectId={projectId} driver={f.c.driver} onPick={pick} onCandidate={useCandidate} onNext={() => setStep(2)} />}
       {step === 2 && (
         <>
-          <Tabs tab={tab} setTab={setTab} pages={['main', 'ssh', 'ssl', 'props']} f={f} />
+          <Tabs tab={tab} setTab={setTab} pages={isFile(f.c.driver) ? ['main'] : ['main', 'ssh', 'ssl', 'props']} f={f} />
           <PageBody page={tab} f={f} setF={setF} projectId={projectId} test={test} testing={testing} onTest={() => void runTest()} />
         </>
       )}
@@ -221,7 +227,7 @@ export function EditConnection({ conn, onClose, initialPage }: { conn: Connectio
     const problem = tunnelProblem(f.c);
     if (problem) {
       setTest({ ok: false, ms: 0, tables: 0, keys: 0, error: problem });
-      setPage('ssh');
+      setPage(isFile(f.c.driver) ? 'main' : 'ssh');
       return;
     }
     setTesting(true);
@@ -241,7 +247,7 @@ export function EditConnection({ conn, onClose, initialPage }: { conn: Connectio
     const problem = tunnelProblem(f.c);
     if (problem) {
       toast.error(problem);
-      setPage('ssh');
+      setPage(isFile(f.c.driver) ? 'main' : 'ssh');
       return;
     }
     setSaving(true);
@@ -308,7 +314,7 @@ export function EditConnection({ conn, onClose, initialPage }: { conn: Connectio
       }>
       <div className="db-edit">
         <nav className="db-lnav" aria-label="Connection pages">
-          {nav.map((n, i) =>
+          {nav.filter((n) => !isFile(f.c.driver) || !['ssh', 'ssl', 'props'].includes(n.page ?? '')).map((n, i) =>
             n.h ? (
               <div key={i} className="db-lnav-h">
                 {n.h}
@@ -566,7 +572,7 @@ function Fieldset({ legend, children }: { legend: ReactNode; children: ReactNode
 
 function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projectId: string; driver: Driver; onPick: (d: Driver) => void; onCandidate: (c: Candidate) => void; onNext: () => void }) {
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState<'all' | 'popular' | 'sql' | 'kv'>('all');
+  const [cat, setCat] = useState<'all' | 'popular' | 'sql' | 'kv' | 'embedded'>('all');
   const [cands, setCands] = useState<Candidate[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -578,16 +584,17 @@ function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projec
       live = false;
     };
   }, [projectId]);
-  const list = DRIVERS.filter((d) => (cat === 'all' || (cat === 'popular' && d.id !== 'valkey' && d.id !== 'mariadb') || (cat === 'sql' && !isKV(d.id)) || (cat === 'kv' && isKV(d.id))) && d.label.toLowerCase().includes(q.toLowerCase()));
+  const list = DRIVERS.filter((d) => (cat === 'all' || (cat === 'popular' && d.id !== 'valkey' && d.id !== 'mariadb') || (cat === 'sql' && !isKV(d.id)) || (cat === 'kv' && isKV(d.id)) || (cat === 'embedded' && isFile(d.id))) && d.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="db-select">
       <nav className="db-cats" aria-label="Kinds of database">
         {(
           [
-            ['all', 'All', 5],
-            ['popular', 'Popular', 3],
-            ['sql', 'SQL', 3],
+            ['all', 'All', 6],
+            ['popular', 'Popular', 4],
+            ['sql', 'SQL', 4],
             ['kv', 'Key-value', 2],
+            ['embedded', 'Embedded', 1],
           ] as const
         ).map(([id, label, n]) => (
           <button key={id} type="button" className={cat === id ? 'is-on' : ''} onClick={() => setCat(id)}>
@@ -595,7 +602,7 @@ function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projec
             <span className="text-3">{n}</span>
           </button>
         ))}
-        {['Document', 'Analytical', 'Embedded'].map((x) => (
+        {['Document', 'Analytical'].map((x) => (
           <span key={x} className="db-cat-later">
             {x}
             <span>later</span>
@@ -613,7 +620,7 @@ function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projec
                 <span key={c.ref}>
                   {i > 0 ? ', ' : ''}
                   <b>
-                    {driverOf(c.connection.driver).label} {c.connection.database || ''}
+                    {driverOf(c.connection.driver).label} {isFile(c.connection.driver) ? c.connection.name : c.connection.database || ''}
                   </b>{' '}
                   in <span className="mono">{c.source}</span>
                 </span>
@@ -653,6 +660,7 @@ function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projec
 }
 
 function PageBody({ page, f, setF, projectId, test, testing, onTest }: { page: Page; f: Form; setF: (f: Form) => void; projectId: string; test: TestResult | null; testing: boolean; onTest: () => void }) {
+  if (page === 'main' && isFile(f.c.driver)) return <FilePage f={f} setF={setF} projectId={projectId} test={test} testing={testing} onTest={onTest} />;
   if (page === 'main') return <MainPage f={f} setF={setF} test={test} testing={testing} onTest={onTest} />;
   if (page === 'ssh') return <SSHPage f={f} setF={setF} projectId={projectId} test={test} testing={testing} onTest={onTest} />;
   if (page === 'ssl') return <SSLPage f={f} setF={setF} />;
@@ -748,7 +756,95 @@ function MainPage({ f, setF, test, testing, onTest }: { f: Form; setF: (f: Form)
   );
 }
 
-function SSHPage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF: (f: Form) => void; projectId: string; test: TestResult | null; testing: boolean; onTest: () => void }) {
+/** The SQLite file and where it is: on This PC, read by the hub, or on a server, read by its sqlite3 over SSH. */
+function FilePage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF: (f: Form) => void; projectId: string; test: TestResult | null; testing: boolean; onTest: () => void }) {
+  const c = f.c;
+  const set = (patch: Partial<Connection>) => setF({ ...f, c: { ...c, ...patch } });
+  const project = useProject(projectId);
+  const machines = useMachines();
+  const [browsing, setBrowsing] = useState(false);
+  const projectMachines = useMemo(() => {
+    const ids = new Set([project?.machineId, ...(project?.parts ?? []).map((p) => p.machineId)].filter(Boolean));
+    return machines.filter((m) => ids.has(m.id) && m.id !== 'local');
+  }, [project, machines]);
+  const server = c.reach.kind !== 'direct';
+  const setServer = (v: boolean) => {
+    if (!v) return set({ reach: { ...c.reach, kind: 'direct' } });
+    if (projectMachines.length > 0) return set({ reach: { ...c.reach, kind: 'machine', machineId: c.reach.machineId || projectMachines[0].id } });
+    const hops = c.reach.hops?.length ? c.reach.hops : [{ host: '', port: 22, user: '', auth: 'key' as const, keyPath: '~/.ssh/id_ed25519' }];
+    setF({ ...f, c: { ...c, reach: { ...c.reach, kind: 'ssh', hops } }, hopSecrets: hops.map((_, i) => f.hopSecrets[i] ?? null), hopKeys: hops.map((_, i) => f.hopKeys[i] ?? null) });
+  };
+  // the file can be browsed on This PC and on a machine of the hub (not over a tunnel of its own)
+  const browseOn = !server ? 'local' : c.reach.kind === 'machine' ? (c.reach.machineId ?? '') : '';
+  const browseName = browseOn === 'local' ? 'This PC' : (machines.find((m) => m.id === browseOn)?.name ?? browseOn);
+  const dir = (c.file ?? '').includes('/') ? (c.file ?? '').slice(0, (c.file ?? '').lastIndexOf('/')) || '/' : '~';
+  return (
+    <div className="db-page">
+      {f.detectRef && (
+        <div className="db-banner db-banner-info">
+          <Icon name="sparkle" /> Filled from the project's .env.
+        </div>
+      )}
+      <Fieldset legend="Database file">
+        <Field label="File location" group>
+          <span className="db-radios">
+            <label>
+              <input type="radio" checked={!server} onChange={() => setServer(false)} /> This computer
+            </label>
+            <label>
+              <input type="radio" checked={server} onChange={() => setServer(true)} /> Server (SSH)
+            </label>
+          </span>
+        </Field>
+        <Field label="File" hint={server ? 'A path on the server (~/… is the SSH user\'s home). Its sqlite3 reads it there: nothing is copied.' : 'A full path on This PC (~/… is your home folder), opened by the hub itself.'}>
+          <span className="db-inline">
+            <input className="control db-input mono" aria-label="Database file" value={c.file ?? ''} placeholder={server ? '/var/www/app/database/database.sqlite' : '~/app/database/database.sqlite'} onChange={(e) => set({ file: e.target.value })} />
+            {browseOn && (
+              <Button size="sm" icon="folderOpen" onClick={() => setBrowsing(true)}>
+                Browse…
+              </Button>
+            )}
+          </span>
+        </Field>
+        <Field label="" group>
+          <span className="db-file-opts">
+            <Check on={c.security.readOnly} set={(v) => set({ security: { ...c.security, readOnly: v } })}>
+              Read-only
+            </Check>
+            <Check on={c.foreignKeys !== false} set={(v) => set({ foreignKeys: v })}>
+              Foreign keys (PRAGMA)
+            </Check>
+          </span>
+        </Field>
+        <p className="db-hint">Read-only opens the file so nothing can change it from here. Foreign keys turns on SQLite's checks of them (PRAGMA foreign_keys), off unless asked, as Laravel asks.</p>
+      </Fieldset>
+      {server && <SSHPage f={f} setF={setF} projectId={projectId} test={test} testing={testing} onTest={onTest} file />}
+      {server && (
+        <p className="db-hint">
+          <Icon name="info" /> The server needs sqlite3 (3.22 or newer). Each statement runs on its own there, so BEGIN cannot hold a transaction open between runs; grid edits still go in one transaction.
+        </p>
+      )}
+      {browsing && browseOn && (
+        <FolderBrowser
+          machineId={browseOn}
+          machineName={browseName}
+          initialPath={dir}
+          title="Choose the database file"
+          fileLabel="Use this file"
+          noFolder
+          onChoose={() => setBrowsing(false)}
+          onChooseFile={(p) => {
+            set({ file: p });
+            setBrowsing(false);
+          }}
+          onClose={() => setBrowsing(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SSHPage({ f, setF, projectId, test, testing, onTest, file }: { f: Form; setF: (f: Form) => void; projectId: string; test: TestResult | null; testing: boolean; onTest: () => void; file?: boolean }) {
   const c = f.c;
   const r = c.reach;
   const project = useProject(projectId);
@@ -888,19 +984,19 @@ function SSHPage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF:
           </span>
         ))}
       <span>→</span>
-      <b className="db-route-db">
-        {r.remoteHost || c.host}:{r.remotePort || c.port}
-      </b>
-      <span className="text-3">{driverOf(c.driver).label}</span>
+      <b className="db-route-db">{file ? c.file || '…' : `${r.remoteHost || c.host}:${r.remotePort || c.port}`}</b>
+      <span className="text-3">{file ? 'sqlite3' : driverOf(c.driver).label}</span>
     </div>
   );
 
   return (
     <div className="db-page">
       <div className="db-ssh-top">
-        <Check on={on} set={turn}>
-          <b>Use SSH tunnel</b>
-        </Check>
+        {!file && (
+          <Check on={on} set={turn}>
+            <b>Use SSH tunnel</b>
+          </Check>
+        )}
         {on && (
           <span className="db-radios">
             <span className="text-3">Through</span>
@@ -921,7 +1017,7 @@ function SSHPage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF:
       {on && way}
       {on && through === 'machine' && (
         <Fieldset legend="Machine">
-          <Field label="Machine" hint="Over the SSH connection NextBoard already keeps: nothing to set up, the host and port of Main are as that machine sees them.">
+          <Field label="Machine" hint={file ? 'Over the SSH connection NextBoard already keeps: nothing to set up, the file is a path on that machine.' : 'Over the SSH connection NextBoard already keeps: nothing to set up, the host and port of Main are as that machine sees them.'}>
             <select className="control db-input" value={r.machineId} onChange={(e) => setReach({ machineId: e.target.value })}>
               {projectMachines.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -972,19 +1068,23 @@ function SSHPage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF:
           </div>
           <div className="db-ssh-col">
             <Fieldset legend="Advanced">
-              <Field label="Remote host" hint="from Main unless set">
-                <input className="control db-input mono" value={r.remoteHost ?? ''} placeholder={c.host} onChange={(e) => setReach({ remoteHost: e.target.value })} />
-              </Field>
-              <Field label="Remote port">
-                <input className="control db-input mono" inputMode="numeric" value={r.remotePort || ''} placeholder={String(c.port)} onChange={(e) => setReach({ remotePort: Number(e.target.value) || 0 })} />
-              </Field>
-              <Field label="Local port" hint="127.0.0.1 on This PC">
-                <input className="control db-input mono" inputMode="numeric" value={r.localPort || ''} placeholder={String(10000 + c.port)} onChange={(e) => setReach({ localPort: Number(e.target.value) || 0 })} />
-              </Field>
-              <Check on={!!r.openLocal} set={(v) => setReach({ openLocal: v, localPort: r.localPort || 10000 + c.port })}>
-                Open the local port for agents and tools
-              </Check>
-              <p className="db-hint">php artisan, prisma or a desktop client on This PC reach the database there while the tunnel is up.</p>
+              {!file && (
+                <>
+                  <Field label="Remote host" hint="from Main unless set">
+                    <input className="control db-input mono" value={r.remoteHost ?? ''} placeholder={c.host} onChange={(e) => setReach({ remoteHost: e.target.value })} />
+                  </Field>
+                  <Field label="Remote port">
+                    <input className="control db-input mono" inputMode="numeric" value={r.remotePort || ''} placeholder={String(c.port)} onChange={(e) => setReach({ remotePort: Number(e.target.value) || 0 })} />
+                  </Field>
+                  <Field label="Local port" hint="127.0.0.1 on This PC">
+                    <input className="control db-input mono" inputMode="numeric" value={r.localPort || ''} placeholder={String(10000 + c.port)} onChange={(e) => setReach({ localPort: Number(e.target.value) || 0 })} />
+                  </Field>
+                  <Check on={!!r.openLocal} set={(v) => setReach({ openLocal: v, localPort: r.localPort || 10000 + c.port })}>
+                    Open the local port for agents and tools
+                  </Check>
+                  <p className="db-hint">php artisan, prisma or a desktop client on This PC reach the database there while the tunnel is up.</p>
+                </>
+              )}
               <Field label="Keep-alive">
                 <input className="control db-input mono" inputMode="numeric" value={r.keepAliveSec ?? 30} onChange={(e) => setReach({ keepAliveSec: Number(e.target.value) || 0 })} />
               </Field>
@@ -1010,12 +1110,12 @@ function SSHPage({ f, setF, projectId, test, testing, onTest }: { f: Form; setF:
           ))}
           {test && test.ok && (
             <span className="db-test-ok">
-              <Icon name="check" /> {r.remoteHost || c.host}:{r.remotePort || c.port} open
+              <Icon name="check" /> {file ? `${c.file} opens` : `${r.remoteHost || c.host}:${r.remotePort || c.port} open`}
             </span>
           )}
         </div>
       )}
-      {on && <p className="db-hint"><Icon name="shield" /> Host keys are checked against This PC's known_hosts; a new one shows its fingerprint and asks before it is trusted. Your browser never connects to the database: the hub does.</p>}
+      {on && !file && <p className="db-hint"><Icon name="shield" /> Host keys are checked against This PC's known_hosts; a new one shows its fingerprint and asks before it is trusted. Your browser never connects to the database: the hub does.</p>}
     </div>
   );
 }

@@ -305,7 +305,12 @@ func (s *Service) openLive(ctx context.Context, c Connection, sec opened) (*live
 	}
 	l := &live{c: c, tun: tun, at: time.Now(), dial: dial, pw: sec.Password}
 	if c.Driver.IsSQL() {
-		e, err := newSQLEngine(ctx, c, sec.Password, dial, s.Store)
+		var e *sqlEngine
+		if c.Driver == SQLite && c.Reach.Kind != ReachDirect {
+			e, err = s.remoteSQLite(ctx, c, tun)
+		} else {
+			e, err = newSQLEngine(ctx, c, sec.Password, dial, s.Store)
+		}
 		if err != nil {
 			l.close()
 			return nil, hops, err
@@ -321,6 +326,28 @@ func (s *Service) openLive(ctx context.Context, c Connection, sec opened) (*live
 	}
 	l.ms = time.Since(start).Milliseconds()
 	return l, hops, nil
+}
+
+// remoteSQLite opens a SQLite file on a server, with the server's sqlite3: on a machine of the
+// hub, or at the end of the connection's own SSH tunnel.
+func (s *Service) remoteSQLite(ctx context.Context, c Connection, tun *tunnel) (*sqlEngine, error) {
+	var start liteStart
+	switch {
+	case c.Reach.Kind == ReachMachine:
+		if s.Machine == nil {
+			return nil, errors.New("no machines")
+		}
+		h, ok := s.Machine(c.Reach.MachineID)
+		if !ok {
+			return nil, fmt.Errorf("the machine %s is not there anymore", c.Reach.MachineID)
+		}
+		start = machineStart(h)
+	case tun != nil:
+		start = tunnelStart(tun)
+	default:
+		return nil, errors.New("no way to the server")
+	}
+	return newRemoteSQLite(ctx, c, start, s.Store)
 }
 
 func (s *Service) get(ctx context.Context, id string) (*live, error) {
@@ -608,6 +635,14 @@ func Friendly(err error) string {
 		return m + ": the SSH server refused the key or the password"
 	case strings.Contains(low, "no such host"):
 		return m + ": the host name is not known from here; behind a tunnel, it is looked up by the SSH host"
+	case strings.Contains(low, "unable to open database file"):
+		return m + ": check the path, and that the file and its folder may be read (and written, unless read-only)"
+	case strings.Contains(low, "file is not a database"):
+		return m + ": the file is not a SQLite database, or it is encrypted"
+	case strings.Contains(low, "database is locked"):
+		return m + ": another program is writing to the file; try again"
+	case strings.Contains(low, "readonly database"):
+		return m + ": the file (or its folder) may not be written, or the connection opens it read-only"
 	}
 	return m
 }

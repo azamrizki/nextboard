@@ -7,7 +7,7 @@
 
 import { autocompletion, completionKeymap, type Completion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { MySQL, PostgreSQL, sql as sqlLang, type SQLNamespace } from '@codemirror/lang-sql';
+import { MySQL, PostgreSQL, SQLite, sql as sqlLang, type SQLNamespace } from '@codemirror/lang-sql';
 import { bracketMatching, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, Prec, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, keymap, lineNumbers, placeholder, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -194,7 +194,7 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
           autocompletion(),
           currentStatement(pg),
           placeholder(pg ? 'SELECT * FROM public.orders LIMIT 100;' : 'SELECT * FROM orders LIMIT 100;'),
-          langC.current.of(sqlLang({ dialect: pg ? PostgreSQL : MySQL, upperCaseKeywords: true })),
+          langC.current.of(sqlLang({ dialect: pg ? PostgreSQL : conn.driver === 'sqlite' ? SQLite : MySQL, upperCaseKeywords: true })),
           Prec.highest(
             keymap.of([
               { key: 'Mod-Enter', run: () => (runRef.current(false), true) },
@@ -255,7 +255,7 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
         const ns: Record<string, Completion[]> = {};
         for (const t of [...(sc.tables ?? []), ...(sc.views ?? [])]) ns[t.name] = [];
         const apply = () => {
-          view.current?.dispatch({ effects: langC.current.reconfigure(sqlLang({ dialect: pg ? PostgreSQL : MySQL, upperCaseKeywords: true, schema: ns as SQLNamespace, defaultSchema: sc.current })) });
+          view.current?.dispatch({ effects: langC.current.reconfigure(sqlLang({ dialect: pg ? PostgreSQL : conn.driver === 'sqlite' ? SQLite : MySQL, upperCaseKeywords: true, schema: ns as SQLNamespace, defaultSchema: sc.current })) });
         };
         apply();
         const names = (sc.tables ?? []).slice(0, 40).map((t) => t.name);

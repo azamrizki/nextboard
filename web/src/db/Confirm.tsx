@@ -107,7 +107,7 @@ function ConfirmDialogFor({ conn, asking }: { conn: Connection; asking: Asking }
 
   const st = asking.stmts[0];
   const rows = asking.rows[0];
-  const mysqlDDL = conn.driver !== 'postgres' && st?.kind === 'ddl';
+  const mysqlDDL = (conn.driver === 'mysql' || conn.driver === 'mariadb') && st?.kind === 'ddl';
   return (
     <Modal title={dangerTitle(st)} icon="alert" tone="danger" onClose={asking.stop} size="md"
       footer={
@@ -198,7 +198,7 @@ function dangerTitle(st: Stmt | undefined): string {
 }
 
 export function DriverMark({ driver, size }: { driver: string; size?: 'lg' }) {
-  const mark = { mysql: 'My', mariadb: 'Ma', postgres: 'Pg', redis: 'Rd', valkey: 'Vk' }[driver] ?? 'Db';
+  const mark = { mysql: 'My', mariadb: 'Ma', postgres: 'Pg', sqlite: 'Sq', redis: 'Rd', valkey: 'Vk' }[driver] ?? 'Db';
   return (
     <span className={`db-drv db-drv-${driver} ${size === 'lg' ? 'db-drv-lg' : ''}`} aria-hidden="true">
       {mark}

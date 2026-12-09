@@ -678,3 +678,20 @@
   font: 11px var(--font-mono);
   white-space: nowrap;
 }
+
+/* ---- SQLite: a file on This PC or on a server ---- */
+:root,
+[data-theme='dark'] {
+  --db-sq: #5fb3e6;
+}
+[data-theme='light'] {
+  --db-sq: #0369a1;
+}
+.db-drv-sqlite {
+  --drv: var(--db-sq);
+}
+.db-file-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+}
