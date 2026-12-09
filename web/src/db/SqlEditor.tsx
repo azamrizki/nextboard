@@ -3,6 +3,7 @@
 // the cursor marked, and run with Ctrl Enter (all of them with Ctrl Shift Enter); Explain, Stop;
 // a result tab per statement and Messages; Run on a database or schema, in auto-commit or a
 // transaction kept open until Commit or Roll back. SmartDB writes, explains, fixes and optimises.
+// Format (Ctrl Shift F) beautifies the whole script or the selection in the connection's dialect.
 
 import { autocompletion, completionKeymap, type Completion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -14,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
+import { Menu, type MenuEntry } from '../components/Menu';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import { highlight, theme } from '../studio/code/cm';
@@ -21,10 +23,14 @@ import { dbApi, downloadExport } from './api';
 import { DriverMark, EnvTag, useConfirmRunner } from './Confirm';
 import { cellText, DataGrid, isNumType, numText } from './DataGrid';
 import { bumpSchema, useQueries } from './store';
+import { formatSQL, keepFormatOpts, loadFormatOpts, type FormatOpts } from './sqlFormat';
 import { putQueryText, queryText as loadText } from './tabs';
 import type { Connection, Result } from './types';
 
 const DB = (id: string) => `nb.db.qdb.${id}`;
+
+// Format's shortcut as this computer's keyboard says it
+const modKeys = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘+Shift+F' : 'Ctrl+Shift+F';
 
 /** The database a PostgreSQL editor was last put on, as this browser keeps it. */
 function loadDb(id: string): string | undefined {
@@ -167,6 +173,8 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
   const saved = useMemo(() => queries.find((q) => q.id === queryId), [queries, queryId]);
   const [run, confirmDialog] = useConfirmRunner(conn);
   const runRef = useRef<(all: boolean) => void>(() => undefined);
+  const formatRef = useRef<() => void>(() => undefined);
+  const [fmt, setFmtState] = useState<FormatOpts>(loadFormatOpts);
   const aiOn = conn.agents.editorAi !== false && conn.agents.access !== 'none';
 
   // the editor
@@ -191,6 +199,7 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
             keymap.of([
               { key: 'Mod-Enter', run: () => (runRef.current(false), true) },
               { key: 'Mod-Shift-Enter', run: () => (runRef.current(true), true) },
+              { key: 'Mod-Shift-f', run: () => (formatRef.current(), true) },
             ]),
           ),
           keymap.of([...completionKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
@@ -312,6 +321,55 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
 
   runRef.current = (all: boolean) => void execute(all ? (view.current?.state.sliceDoc() ?? '') : statementAtCursor());
 
+  // Format: the selection, or the whole script, in one change (one Ctrl Z undoes it)
+  const format = async () => {
+    const v = view.current;
+    if (!v) return;
+    const doc = v.state.doc;
+    const sel = v.state.selection.main;
+    const from = sel.empty ? 0 : sel.from;
+    const to = sel.empty ? doc.length : sel.to;
+    const text = doc.sliceString(from, to);
+    const body = text.trim();
+    if (!body) return;
+    let out: string;
+    try {
+      out = await formatSQL(body, conn.driver as string, fmt);
+    } catch (e) {
+      toast.error(`Could not format: ${errorMessage(e)}`);
+      return;
+    }
+    // the text changed while sql-formatter loaded: leave it alone
+    if (view.current !== v || v.state.doc !== doc) return;
+    const insert = text.slice(0, text.length - text.trimStart().length) + out + text.slice(text.trimEnd().length);
+    if (insert === text) return;
+    v.dispatch({
+      changes: { from, to, insert },
+      selection: sel.empty ? { anchor: Math.min(sel.head, from + insert.length) } : { anchor: from, head: from + insert.length },
+      scrollIntoView: true,
+      userEvent: 'format',
+    });
+    v.focus();
+  };
+  formatRef.current = () => void format();
+  const setFmt = (o: FormatOpts) => {
+    setFmtState(o);
+    keepFormatOpts(o);
+  };
+  const fmtMenu = (): MenuEntry[] => [
+    { label: 'Uppercase keywords', checked: fmt.upper, keepOpen: true, onSelect: () => setFmt({ ...fmt, upper: !fmt.upper }) },
+    {
+      type: 'choice',
+      label: 'Indent',
+      value: String(fmt.indent),
+      options: [
+        { value: '2', label: '2 spaces' },
+        { value: '4', label: '4 spaces' },
+      ],
+      onSelect: (x) => setFmt({ ...fmt, indent: x === '4' ? 4 : 2 }),
+    },
+  ];
+
   const finish = async (commit: boolean) => {
     try {
       await dbApi.finish(conn.id, tabId, commit, db);
@@ -410,6 +468,12 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
             Explain
           </Button>
         )}
+        <span className="db-format">
+          <Button size="sm" icon="alignLeft" onClick={() => void format()} title={`Format the SQL, or the selection (${modKeys})`}>
+            Format {!compact && <kbd className="db-kbd">{modKeys.replace(/\+/g, ' ')}</kbd>}
+          </Button>
+          <Menu label="Format options" icon="chevronDown" items={fmtMenu} />
+        </span>
         <Button size="sm" variant="ghost" icon="star" onClick={() => (saved ? void saveQuery() : setSaving(true))}>
           {saved ? 'Save' : 'Save…'}
         </Button>

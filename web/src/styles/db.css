@@ -2724,3 +2724,10 @@
 .db-conn.is-on .db-conn-chev {
   color: var(--text-2);
 }
+
+/* SQL editor: Format */
+.db-format {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}

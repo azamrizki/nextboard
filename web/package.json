@@ -62,6 +62,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "roughjs": "^4.6.6",
+    "sql-formatter": "15.10.0",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.3.2",
     "zxcvbn": "4.4.2"
