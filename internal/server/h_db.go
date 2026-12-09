@@ -30,6 +30,7 @@ func (s *Server) routesDB(authed func(string, handler)) {
 	authed("POST /api/dbs/{cid}/password", s.handleDBPassword)
 	authed("POST /api/dbs/{cid}/disconnect", s.handleDBDisconnect)
 	authed("GET /api/dbs/{cid}/schema", s.handleDBSchema)
+	authed("GET /api/dbs/{cid}/databases", s.handleDBDatabases)
 	authed("GET /api/dbs/{cid}/table", s.handleDBTable)
 	authed("POST /api/dbs/{cid}/rows", s.handleDBRows)
 	authed("POST /api/dbs/{cid}/run", s.handleDBRun)
@@ -333,18 +334,46 @@ func (s *Server) handleDBSchema(w http.ResponseWriter, r *http.Request, _ *princ
 		writeJSON(w, http.StatusOK, map[string]any{"kv": info})
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	q := r.URL.Query()
+	// schema (current: older pages) is a database on MySQL, a schema of database on PostgreSQL
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, q.Get("database"), orStr(q.Get("schema"), q.Get("current")))
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	sc, err := e.Schema(r.Context(), r.URL.Query().Get("current"))
+	sc, err := e.Schema(r.Context(), schema)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
 	s.dbPublishStatusOnce(c)
 	writeJSON(w, http.StatusOK, map[string]any{"schema": sc})
+}
+
+// handleDBDatabases lists the databases a connection shows.
+func (s *Server) handleDBDatabases(w http.ResponseWriter, r *http.Request, _ *principal) {
+	c, ok := s.dbConn(w, r)
+	if !ok {
+		return
+	}
+	if !c.Driver.IsSQL() {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "not an SQL connection")
+		return
+	}
+	list, err := s.dbs.Databases(r.Context(), c)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	s.dbPublishStatusOnce(c)
+	writeJSON(w, http.StatusOK, map[string]any{"databases": list, "main": c.MainDatabase()})
+}
+
+func orStr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // dbPublishStatusOnce tells the pages a connection is open now (its status chip).
@@ -357,13 +386,13 @@ func (s *Server) handleDBTable(w http.ResponseWriter, r *http.Request, _ *princi
 	if !ok {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	q := r.URL.Query()
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, q.Get("database"), q.Get("schema"))
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	q := r.URL.Query()
-	t, err := e.Table(r.Context(), q.Get("schema"), q.Get("name"))
+	t, err := e.Table(r.Context(), schema, q.Get("name"))
 	if err != nil {
 		dbError(w, err)
 		return
@@ -380,7 +409,8 @@ func (s *Server) handleDBRows(w http.ResponseWriter, r *http.Request, _ *princip
 	if !decode(w, r, &rq) {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, rq.Database, rq.Schema)
+	rq.Schema = schema
 	if err != nil {
 		dbError(w, err)
 		return
@@ -402,7 +432,8 @@ func (s *Server) handleDBRun(w http.ResponseWriter, r *http.Request, _ *principa
 	if !decode(w, r, &o) {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, o.Database, o.Schema)
+	o.Schema = schema
 	if err != nil {
 		dbError(w, err)
 		return
@@ -428,12 +459,13 @@ func (s *Server) handleDBFinish(w http.ResponseWriter, r *http.Request, _ *princ
 		return
 	}
 	var b struct {
-		Commit bool `json:"commit"`
+		Commit   bool   `json:"commit"`
+		Database string `json:"database"`
 	}
 	if !decode(w, r, &b) {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, _, err := s.dbs.SQLFor(r.Context(), c, b.Database, "")
 	if err != nil {
 		dbError(w, err)
 		return
@@ -451,7 +483,7 @@ func (s *Server) handleDBCancel(w http.ResponseWriter, r *http.Request, _ *princ
 	if !ok {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, _, err := s.dbs.SQLFor(r.Context(), c, r.URL.Query().Get("database"), "")
 	if err != nil {
 		dbError(w, err)
 		return
@@ -468,7 +500,8 @@ func (s *Server) handleDBApply(w http.ResponseWriter, r *http.Request, _ *princi
 	if !decode(w, r, &rq) {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, rq.Database, rq.Schema)
+	rq.Schema = schema
 	if err != nil {
 		dbError(w, err)
 		return
@@ -490,10 +523,22 @@ func (s *Server) handleDBExport(w http.ResponseWriter, r *http.Request, _ *princ
 	if !decode(w, r, &rq) {
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	if rq.Rows != nil && rq.Database == "" {
+		rq.Database = rq.Rows.Database
+	}
+	schema := rq.Schema
+	if rq.Rows != nil && schema == "" {
+		schema = rq.Rows.Schema
+	}
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, rq.Database, schema)
 	if err != nil {
 		dbError(w, err)
 		return
+	}
+	if rq.Rows != nil {
+		rq.Rows.Schema = schema
+	} else {
+		rq.Schema = schema
 	}
 	name := "export"
 	if rq.Rows != nil {

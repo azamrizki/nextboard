@@ -610,3 +610,71 @@
   line-height: 1.4;
   text-align: left;
 }
+/* the databases a connection shows (db-multi-database 2) */
+.db-dblist {
+  display: grid;
+  max-height: 300px;
+  overflow-y: auto;
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.db-dblist-h,
+.db-dblist-add {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px 8px;
+  background: var(--surface-hover);
+}
+.db-dblist-h {
+  border-bottom: var(--hairline) solid var(--glass-border);
+}
+.db-dblist-add {
+  border-top: var(--hairline) solid var(--glass-border);
+}
+.db-dblist-h .control,
+.db-dblist-add .control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.db-dblist-empty {
+  padding: 10px 12px;
+}
+.db-dblist-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  padding: 0 10px;
+  border-bottom: var(--hairline) solid color-mix(in srgb, var(--glass-border) 60%, transparent);
+  cursor: pointer;
+}
+.db-dblist-row:last-of-type {
+  border-bottom: 0;
+}
+.db-dblist-row:hover {
+  background: var(--surface-hover);
+}
+.db-dblist-row input {
+  accent-color: var(--c-primary);
+}
+.db-dblist-row svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--db-info);
+}
+.db-dblist-row.is-system {
+  color: var(--text-3);
+}
+.db-dblist-row.is-system svg {
+  color: var(--text-3);
+}
+.db-dblist-meta {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--text-3);
+  font: 11px var(--font-mono);
+  white-space: nowrap;
+}

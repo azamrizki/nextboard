@@ -94,19 +94,20 @@ export function ObjectView({ target, tabKey, shown, onOpen, onTitle, card }: Obj
       <div className="db-obj-main">
         {target.kind === 'table' && (
           <TableView
-            key={`${target.schema}.${target.table}.${JSON.stringify(target.filter ?? null)}`}
+            key={`${target.database ?? ''}.${target.schema}.${target.table}.${JSON.stringify(target.filter ?? null)}`}
             conn={conn}
+            database={target.database}
             schema={target.schema}
             table={target.table}
             initialFilter={target.filter}
             compact={width < 640}
             card={card}
-            onOpenTable={(schema, table, filter) => onOpen({ kind: 'table', conn: conn.id, schema, table, filter })}
+            onOpenTable={(schema, table, filter) => onOpen({ kind: 'table', conn: conn.id, schema, table, filter, ...(target.database ? { database: target.database } : {}) })}
             onSmart={toggleSmart}
             smartOn={smartOn}
           />
         )}
-        {target.kind === 'query' && <SqlEditor conn={conn} tabId={target.id} queryId={saved?.id} compact={width < 640} onSmart={toggleSmart} smartOn={smartOn} />}
+        {target.kind === 'query' && <SqlEditor conn={conn} tabId={target.id} database={target.database} queryId={saved?.id} compact={width < 640} onSmart={toggleSmart} smartOn={smartOn} />}
         {target.kind === 'keys' && <RedisView conn={conn} db={target.db} compact={width < 760} onSmart={toggleSmart} smartOn={smartOn} />}
       </div>
       {smartOn && (
@@ -114,8 +115,9 @@ export function ObjectView({ target, tabKey, shown, onOpen, onTitle, card }: Obj
           <SmartPanel
             conn={conn}
             table={target.kind === 'table' ? target.table : undefined}
+            database={target.kind !== 'keys' ? target.database : undefined}
             schema={target.kind === 'table' ? target.schema : undefined}
-            onOpenQuery={(sql) => onOpen({ kind: 'query', conn: conn.id, id: '' }, sql)}
+            onOpenQuery={(sql) => onOpen({ kind: 'query', conn: conn.id, id: '', ...(target.kind !== 'keys' && target.database ? { database: target.database } : {}) }, sql)}
             onClose={() => setSmart(false)}
           />
         </div>

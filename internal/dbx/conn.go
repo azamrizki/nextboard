@@ -168,11 +168,15 @@ type Connection struct {
 	Driver      Driver `json:"driver"`
 	Env         Env    `json:"env"`
 
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	// Database is the main database: open first in the tree, and the one an editor or an agent
+	// uses when it names none (PostgreSQL: postgres when empty).
 	Database string `json:"database,omitempty"`
-	User     string `json:"user,omitempty"`
-	// ShowAll lists every database of the server, not only Database.
+	// Databases says which databases of the server the tree shows (SQL drivers).
+	Databases DatabaseSel `json:"databases"`
+	User      string      `json:"user,omitempty"`
+	// ShowAll is the older form of Databases ("all"); read once, then dropped.
 	ShowAll     bool `json:"showAll,omitempty"`
 	ServerTZ    bool `json:"serverTz,omitempty"`
 	HasPassword bool `json:"hasPassword"`
@@ -189,6 +193,111 @@ type Connection struct {
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Database selection modes.
+const (
+	DatabasesAll  = "all"  // every database of the server, new ones too
+	DatabasesOnly = "only" // the databases of List
+)
+
+// DatabaseSel is which databases of the server a connection shows. It chooses what the tree
+// lists and what may be named; it is no permission: SQL can still reach what the user may.
+type DatabaseSel struct {
+	Mode string   `json:"mode"`
+	List []string `json:"list,omitempty"`
+	// ShowSystem lists MySQL's own databases (information_schema, mysql, performance_schema, sys)
+	// with "all".
+	ShowSystem bool `json:"showSystem,omitempty"`
+}
+
+// systemDBs are MySQL's own databases.
+var systemDBs = []string{"information_schema", "mysql", "performance_schema", "sys"}
+
+// IsSystemDB says a database is the server's own (MySQL and MariaDB; PostgreSQL has none to hide).
+func IsSystemDB(d Driver, name string) bool {
+	if d == Postgres {
+		return false
+	}
+	for _, s := range systemDBs {
+		if strings.EqualFold(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// MainDatabase is the database used when none is named: "" on MySQL with none set (the
+// session's own), postgres on PostgreSQL.
+func (c Connection) MainDatabase() string {
+	if c.Driver == Postgres {
+		return orDefault(c.Database, "postgres")
+	}
+	return c.Database
+}
+
+// Shows says whether a database is one the connection shows (and so may be named).
+func (c Connection) Shows(name string) bool {
+	if name == "" || c.Databases.Mode != DatabasesOnly || name == c.MainDatabase() || IsSystemDB(c.Driver, name) {
+		return true
+	}
+	return slices.Contains(c.Databases.List, name)
+}
+
+// migrateDatabases turns the older Database + ShowAll into Databases, showing what it showed:
+// MySQL every database (ShowAll or no Database) or the one; PostgreSQL its one database.
+func migrateDatabases(c *Connection) {
+	if !c.Driver.IsSQL() {
+		c.Databases, c.ShowAll = DatabaseSel{}, false
+		return
+	}
+	if c.Databases.Mode == "" {
+		switch {
+		case c.Driver == Postgres:
+			c.Databases = DatabaseSel{Mode: DatabasesOnly, List: []string{c.MainDatabase()}}
+		case c.ShowAll || c.Database == "":
+			c.Databases = DatabaseSel{Mode: DatabasesAll, ShowSystem: true}
+		default:
+			c.Databases = DatabaseSel{Mode: DatabasesOnly, List: []string{c.Database}}
+		}
+	}
+	c.ShowAll = false
+}
+
+func normalizeDatabases(c *Connection) error {
+	migrateDatabases(c)
+	if !c.Driver.IsSQL() {
+		return nil
+	}
+	sel := &c.Databases
+	switch sel.Mode {
+	case DatabasesAll:
+		sel.List = nil
+	case DatabasesOnly:
+		var list []string
+		for _, n := range sel.List {
+			if n = strings.TrimSpace(n); n != "" && !slices.Contains(list, n) {
+				list = append(list, n)
+			}
+		}
+		if len(list) > 500 {
+			return invalid("databases.list: at most 500")
+		}
+		if len(list) == 0 {
+			if c.Database == "" && c.Driver != Postgres {
+				return invalid("databases: choose at least one database, or show them all")
+			}
+			list = []string{c.MainDatabase()}
+		}
+		if c.Database != "" && !slices.Contains(list, c.Database) || c.Database == "" && c.Driver == Postgres && !slices.Contains(list, "postgres") {
+			// the main database is one of those shown
+			c.Database = list[0]
+		}
+		sel.List = list
+	default:
+		return invalid("databases.mode: all or only")
+	}
+	return nil
 }
 
 // Errors the API turns into status codes.
@@ -257,6 +366,9 @@ func normalize(c *Connection) error {
 	}
 	if len(c.Props) > 50 {
 		return invalid("props: at most 50")
+	}
+	if err := normalizeDatabases(c); err != nil {
+		return err
 	}
 	if err := normalizeReach(&c.Reach); err != nil {
 		return err

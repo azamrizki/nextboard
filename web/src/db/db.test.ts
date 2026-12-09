@@ -109,6 +109,18 @@ describe('database tabs of the Code view', () => {
     expect(parseDbArg('table:x')).toEqual({ kind: 'home' });
   });
 
+  it('keeps the database of a PostgreSQL table or editor, and reads the older tabs without one', () => {
+    const t = { kind: 'table' as const, conn: 'db_1', schema: 'public', table: 'invoices', database: 'billing_archive' };
+    expect(dbArg(t)).toBe('table:db_1:public:invoices::billing_archive');
+    expect(parseDbArg(dbArg(t))).toEqual(t);
+    const f = { ...t, filter: { column: 'id', op: '=', value: '1' } };
+    expect(parseDbArg(dbArg(f))).toEqual(f);
+    const q = { kind: 'query' as const, conn: 'db_1', id: 'n1-abc', database: 'reporting' };
+    expect(parseDbArg(dbArg(q))).toEqual(q);
+    expect(parseDbArg('table:db_1:shop:orders')).toEqual({ kind: 'table', conn: 'db_1', schema: 'shop', table: 'orders' });
+    expect(dbTabMeta(dbArg(t)).tip).toBe('billing_archive.public.invoices');
+  });
+
   it('names a tab after its table, its query, else what the tab learned', () => {
     expect(dbTabMeta(dbArg({ kind: 'table', conn: 'c', schema: 's', table: 'orders' }))).toMatchObject({ title: 'orders', icon: 'table' });
     const q = dbArg({ kind: 'query', conn: 'c', id: newQueryId(3) });

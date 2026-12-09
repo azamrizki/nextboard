@@ -55,7 +55,9 @@ type RunOpts struct {
 	Confirmed   bool   `json:"confirmed"`
 	ConfirmName string `json:"confirmName"`
 	MaxRows     int    `json:"maxRows"`
-	Schema      string `json:"schema"`
+	// Database (PostgreSQL: which pool; MySQL: the schema) and Schema the statements run in
+	Database string `json:"database,omitempty"`
+	Schema   string `json:"schema"`
 	// ReadOnly makes this run read-only whatever the connection allows (an agent's read access).
 	ReadOnly bool `json:"-"`
 	// Who ran it, for the history: "" the owner.
@@ -594,6 +596,28 @@ func (e *sqlEngine) Schema(ctx context.Context, current string) (*Schema, error)
 	return e.dl.schema(ctx, e.db, e.c, current)
 }
 
+// Databases lists every database of the server.
+func (e *sqlEngine) Databases(ctx context.Context) ([]DBInfo, error) {
+	return e.dl.databases(ctx, e.db)
+}
+
+// idle says no session holds a transaction, so the pool may close.
+func (e *sqlEngine) idle() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.sessions {
+		if !s.mu.TryLock() {
+			return false // running something
+		}
+		busy := s.tx != nil || s.pending
+		s.mu.Unlock()
+		if busy {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *sqlEngine) Table(ctx context.Context, schema, name string) (*TableInfo, error) {
 	key := schema + "\x00" + name
 	e.mu.Lock()
@@ -635,13 +659,14 @@ type Sort struct {
 
 // RowsRequest asks for a page of a table.
 type RowsRequest struct {
-	Schema  string   `json:"schema"`
-	Table   string   `json:"table"`
-	Filters []Filter `json:"filters,omitempty"`
-	Where   string   `json:"where,omitempty"`
-	Sort    []Sort   `json:"sort,omitempty"`
-	Offset  int      `json:"offset,omitempty"`
-	Limit   int      `json:"limit,omitempty"`
+	Database string   `json:"database,omitempty"`
+	Schema   string   `json:"schema"`
+	Table    string   `json:"table"`
+	Filters  []Filter `json:"filters,omitempty"`
+	Where    string   `json:"where,omitempty"`
+	Sort     []Sort   `json:"sort,omitempty"`
+	Offset   int      `json:"offset,omitempty"`
+	Limit    int      `json:"limit,omitempty"`
 }
 
 // RowsPage is a page of a table.
@@ -814,6 +839,7 @@ type Change struct {
 
 // ApplyRequest is a set of edits of one table, run in one transaction.
 type ApplyRequest struct {
+	Database  string   `json:"database,omitempty"`
 	Schema    string   `json:"schema"`
 	Table     string   `json:"table"`
 	Changes   []Change `json:"changes"`

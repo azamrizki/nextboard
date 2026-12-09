@@ -44,6 +44,8 @@ const VIEWS: { id: View; label: string; icon: IconName }[] = [
 
 export interface TableViewProps {
   conn: Connection;
+  /** PostgreSQL: the table's database ("" the main one) */
+  database?: string;
   schema: string;
   table: string;
   /** a phone or a narrow card: rows as a list, a row as a sheet */
@@ -71,7 +73,7 @@ function subOf(col: Column | undefined, fk: ForeignKey | undefined, fallback?: s
   return parts.join(' · ');
 }
 
-export function TableView({ conn, schema, table, compact, card, onOpenTable, initialFilter, onSmart, smartOn }: TableViewProps) {
+export function TableView({ conn, database = '', schema, table, compact, card, onOpenTable, initialFilter, onSmart, smartOn }: TableViewProps) {
   const [view, setView] = useState<View>('data');
   const [info, setInfo] = useState<TableInfo | null>(null);
   const [page, setPage] = useState<RowsPage | null>(null);
@@ -100,15 +102,15 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
   useEffect(() => {
     let live = true;
     dbApi
-      .table(conn.id, schema, table)
+      .table(conn.id, schema, table, database)
       .then((t) => live && setInfo(t))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
     };
-  }, [conn.id, schema, table, rev]);
+  }, [conn.id, database, schema, table, rev]);
 
-  const request = useCallback((): RowsRequest => ({ schema, table, filters, where, sort, offset, limit }), [schema, table, filters, where, sort, offset, limit]);
+  const request = useCallback((): RowsRequest => ({ ...(database ? { database } : {}), schema, table, filters, where, sort, offset, limit }), [database, schema, table, filters, where, sort, offset, limit]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,7 +129,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
     void load();
     // a new page when what it shows changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.id, schema, table, filters, where, sort, offset, rev]);
+  }, [conn.id, database, schema, table, filters, where, sort, offset, rev]);
 
   const pk = info?.primaryKey ?? [];
   const fks = useMemo(() => info?.foreignKeys ?? [], [info]);
@@ -170,7 +172,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
 
   const showSQL = async () => {
     try {
-      const r = await dbApi.apply(conn.id, { schema, table, changes: changes(), preview: true });
+      const r = await dbApi.apply(conn.id, { database, schema, table, changes: changes(), preview: true });
       setReview(r.sql);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -181,7 +183,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
   const commit = useCallback(
     async (reviewed = false) => {
       try {
-        const r = await run((a) => dbApi.apply(conn.id, { schema, table, changes: changes(), confirmed: reviewed || a.confirmed }));
+        const r = await run((a) => dbApi.apply(conn.id, { database, schema, table, changes: changes(), confirmed: reviewed || a.confirmed }));
         if (!r) return;
         toast.success(`${r.sql.length} change${r.sql.length === 1 ? '' : 's'} committed`);
         discard();
@@ -193,7 +195,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
     },
     // the changes are read when it runs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conn.id, schema, table, edits, deleted, added, run, load],
+    [conn.id, database, schema, table, edits, deleted, added, run, load],
   );
 
   // Ctrl S commits, as the mockup's button says
@@ -234,7 +236,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
     setAsking(true);
     setAskNote('');
     try {
-      const r = await dbApi.aiFilters(conn.id, { schema, table, text: ask });
+      const r = await dbApi.aiFilters(conn.id, { database, schema, table, text: ask });
       setFilters(r.filters ?? []);
       setSort(r.sort ?? []);
       setWhere(r.where ?? '');
@@ -258,7 +260,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
   const exportAs = async (format: 'csv' | 'json' | 'sql') => {
     setExportOpen(false);
     try {
-      await downloadExport(conn.id, { rows: { schema, table, filters, where, sort }, format }, `${table}.${format}`);
+      await downloadExport(conn.id, { database, rows: { database, schema, table, filters, where, sort }, format }, `${table}.${format}`);
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -312,6 +314,7 @@ export function TableView({ conn, schema, table, compact, card, onOpenTable, ini
         </div>
         {!compact && !card && (
           <span className="db-tbar-meta truncate">
+            {database ? `${database} · ` : ''}
             {schema ? `${schema}.` : ''}
             {table}
             {info && info.rows >= 0 ? ` · ≈${info.rows.toLocaleString()} rows` : ''}

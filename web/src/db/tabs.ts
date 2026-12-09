@@ -1,14 +1,16 @@
 // What a database tab of the Code view shows (docs/API-db.md): a table, an SQL editor or a Redis
 // connection's keys, as the argument of a "db" tool tab. Pure, so the tab list and tests can read
-// it: "table:<conn>:<schema>:<table>[:<filter>]", "query:<conn>:<id>", "keys:<conn>[:<db>]". The SQL of a
-// new editor waits in this browser under its id (SqlEditor), never in the tab's argument.
+// it: "table:<conn>:<schema>:<table>[:<filter>[:<database>]]", "query:<conn>:<id>[:<database>]",
+// "keys:<conn>[:<db>]". The database is PostgreSQL's (on MySQL the schema is the database); none is
+// the connection's main one. The SQL of a new editor waits in this browser under its id
+// (SqlEditor), never in the tab's argument.
 
 import type { IconName } from '../components/Icon';
 import type { Filter } from './types';
 
 export type DbTarget =
-  | { kind: 'table'; conn: string; schema: string; table: string; filter?: Filter }
-  | { kind: 'query'; conn: string; id: string }
+  | { kind: 'table'; conn: string; schema: string; table: string; filter?: Filter; database?: string }
+  | { kind: 'query'; conn: string; id: string; database?: string }
   | { kind: 'keys'; conn: string; db?: number }
   | { kind: 'home' };
 
@@ -24,9 +26,9 @@ const dec = (s: string | undefined) => {
 export function dbArg(t: DbTarget): string {
   switch (t.kind) {
     case 'table':
-      return `table:${enc(t.conn)}:${enc(t.schema)}:${enc(t.table)}${t.filter ? `:${enc(JSON.stringify(t.filter))}` : ''}`;
+      return `table:${enc(t.conn)}:${enc(t.schema)}:${enc(t.table)}${t.filter || t.database ? `:${t.filter ? enc(JSON.stringify(t.filter)) : ''}` : ''}${t.database ? `:${enc(t.database)}` : ''}`;
     case 'query':
-      return `query:${enc(t.conn)}:${enc(t.id)}`;
+      return `query:${enc(t.conn)}:${enc(t.id)}${t.database ? `:${enc(t.database)}` : ''}`;
     case 'keys':
       return `keys:${enc(t.conn)}${t.db !== undefined ? `:${t.db}` : ''}`;
     default:
@@ -46,9 +48,13 @@ export function parseDbArg(arg: string | undefined): DbTarget {
         /* a filter that does not read: the table without it */
       }
     }
-    return { kind: 'table', conn: dec(p[1]), schema: dec(p[2]), table: dec(p[3]), ...(filter ? { filter } : {}) };
+    const database = dec(p[5]);
+    return { kind: 'table', conn: dec(p[1]), schema: dec(p[2]), table: dec(p[3]), ...(filter ? { filter } : {}), ...(database ? { database } : {}) };
   }
-  if (p[0] === 'query' && p[1] && p[2]) return { kind: 'query', conn: dec(p[1]), id: dec(p[2]) };
+  if (p[0] === 'query' && p[1] && p[2]) {
+    const database = dec(p[3]);
+    return { kind: 'query', conn: dec(p[1]), id: dec(p[2]), ...(database ? { database } : {}) };
+  }
   if (p[0] === 'keys' && p[1]) {
     const db = p[2] === undefined || p[2] === '' ? NaN : Number(p[2]);
     return { kind: 'keys', conn: dec(p[1]), ...(Number.isInteger(db) && db >= 0 ? { db } : {}) };
@@ -97,7 +103,7 @@ export function dbTabMeta(arg: string | undefined): { title: string; icon: IconN
   switch (t.kind) {
     case 'table': {
       const f = t.filter ? ` · ${t.filter.column} ${t.filter.op} ${t.filter.value ?? ''}`.trimEnd() : '';
-      return { title: known ?? `${t.table}${f}`, icon: 'table', tip: `${t.schema ? `${t.schema}.` : ''}${t.table}${f}` };
+      return { title: known ?? `${t.table}${f}`, icon: 'table', tip: `${t.database ? `${t.database}.` : ''}${t.schema ? `${t.schema}.` : ''}${t.table}${f}` };
     }
     case 'query': {
       const n = /^n(\d+)-/.exec(t.id)?.[1];

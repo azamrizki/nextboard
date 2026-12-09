@@ -94,7 +94,7 @@ function Bars({ values }: { values: number[] }) {
   );
 }
 
-export function SmartPanel({ conn, table, schema, onOpenQuery, onClose }: { conn: Connection; table?: string; schema?: string; onOpenQuery?: (sql: string) => void; onClose?: () => void }) {
+export function SmartPanel({ conn, table, database, schema, onOpenQuery, onClose }: { conn: Connection; table?: string; database?: string; schema?: string; onOpenQuery?: (sql: string) => void; onClose?: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
@@ -127,7 +127,7 @@ export function SmartPanel({ conn, table, schema, onOpenQuery, onClose }: { conn
     const history = msgs.filter((m) => m.done !== false).map((m) => ({ role: m.role, text: m.text }));
     setMsgs((ms) => [...ms, { role: 'user', text: q, done: true }]);
     try {
-      const r = await dbApi.aiChat(conn.id, { message: q, history, table, schema });
+      const r = await dbApi.aiChat(conn.id, { message: q, history, table, database, schema });
       setMsgs((ms) => [...ms, { role: 'assistant', text: '', run: r.run, calls: [] }]);
     } catch (e) {
       setMsgs((ms) => [...ms, { role: 'assistant', text: '', error: errorMessage(e), done: true }]);

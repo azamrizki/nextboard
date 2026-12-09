@@ -109,6 +109,9 @@ func Open(st *store.Store, box *secret.Box) (*Store, error) {
 	if _, err := st.Load(queriesFile, &s.queries); err != nil {
 		return nil, err
 	}
+	for i := range s.list {
+		migrateDatabases(&s.list[i].Connection)
+	}
 	return s, nil
 }
 

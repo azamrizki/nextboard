@@ -258,6 +258,52 @@ test('the SQL editor: results, a chart, and a DELETE without WHERE rolled back',
   await expect(body.getByRole('grid', { name: 'Result' }).locator('.db-grid-td').first()).toHaveText('250');
 });
 
+test('several databases of one PostgreSQL connection: a tree, a table and an editor on another', async ({ page, hub }, info) => {
+  test.skip(info.project.name === 'phone', 'desktop');
+  test.setTimeout(90_000);
+  const p = await hub.project('DB many');
+  const [main, other] = [freshShop(), freshShop()];
+  psql(other, `CREATE SCHEMA audit; CREATE TABLE audit.events (id int PRIMARY KEY); DELETE FROM orders WHERE id > 7`);
+  const c = await hub.call('POST', `/api/projects/${p.id}/dbs`, {
+    connection: { name: 'many-pg', driver: 'postgres', env: 'local', host: '127.0.0.1', port: pgPort, database: main, databases: { mode: 'only', list: [main, other] }, user: 'postgres', savePassword: true, tls: 'off', reach: { kind: 'direct' } },
+    secrets: { password: PG_PW },
+  });
+  const listed = await hub.call('GET', `/api/dbs/${c.id}/databases`);
+  expect(listed.databases.map((d: { name: string }) => d.name)).toEqual([main, other]);
+  expect(listed.main).toBe(main);
+
+  const ws = await openDatabases(page, p.id);
+  await ws.getByRole('button', { name: /^many-pg/ }).click();
+  const tree = ws.getByRole('tree', { name: 'many-pg schema' });
+  // the main database opens by itself, the other waits folded
+  await expect(tree.getByRole('button', { name: `Database ${main}` })).toHaveAttribute('aria-expanded', 'true', { timeout: 20_000 });
+  const otherNode = tree.getByRole('button', { name: `Database ${other}` });
+  await expect(otherNode).toHaveAttribute('aria-expanded', 'false');
+  await otherNode.click();
+  await expect(tree.getByRole('button', { name: 'Schema audit' })).toBeVisible({ timeout: 15_000 });
+  await shot(page, 'many-tree');
+
+  // the other database's orders: 7 rows, not the main one's 250
+  await tree.getByRole('button', { name: /^orders/ }).nth(1).click();
+  const tab = obj(page);
+  await expect(tab.locator('.db-foot')).toContainText('of 7', { timeout: 15_000 });
+  await expect(tab.locator('.db-tbar-meta')).toContainText(`${other} · public.orders`);
+
+  // an SQL editor on it, from its menu
+  await tree.getByRole('button', { name: `Actions for ${other}` }).click();
+  await page.getByRole('menuitem', { name: 'New SQL editor here' }).click();
+  const body = obj(page);
+  await expect(body.getByRole('combobox', { name: 'Database' })).toHaveValue(other, { timeout: 15_000 });
+  await sqlRun(page, 'SELECT current_database() AS db');
+  await body.getByRole('tab', { name: 'Table' }).click();
+  await expect(body.getByRole('grid', { name: 'Result' }).locator('.db-grid-td').first()).toHaveText(other, { timeout: 15_000 });
+
+  // a database the connection does not show is refused
+  const refused = await page.request.get(`/api/dbs/${c.id}/schema?database=postgres`, { headers: { 'X-NextBoard': '1' } });
+  expect(refused.status()).toBe(400);
+  expect(await refused.text()).toContain('not shown on the connection');
+});
+
 test('a new connection in the DBeaver flow: Production is read-only', async ({ page, hub }, info) => {
   test.skip(info.project.name === 'phone', 'desktop');
   test.setTimeout(90_000);
@@ -274,7 +320,7 @@ test('a new connection in the DBeaver flow: Production is read-only', async ({ p
   const main = page.getByRole('dialog', { name: 'Connection settings' });
   await main.getByRole('textbox', { name: 'Host', exact: true }).fill('127.0.0.1');
   await main.getByRole('textbox', { name: 'Port', exact: true }).fill(String(pgPort));
-  await main.getByRole('textbox', { name: 'Database', exact: true }).fill(shop);
+  await main.getByRole('combobox', { name: 'Main database' }).fill(shop);
   await main.getByLabel('Username').fill('postgres');
   await main.getByLabel('Password', { exact: true }).fill(PG_PW);
   await main.getByRole('button', { name: 'Test connection…' }).click();

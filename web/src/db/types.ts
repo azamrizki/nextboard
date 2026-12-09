@@ -57,9 +57,11 @@ export interface Connection {
   env: Env;
   host: string;
   port: number;
+  /** the main database: open first, used when none is named (PostgreSQL: postgres when empty) */
   database?: string;
+  /** which databases of the server the tree shows (SQL) */
+  databases?: DatabaseSel;
   user?: string;
-  showAll?: boolean;
   serverTz?: boolean;
   hasPassword: boolean;
   savePassword: boolean;
@@ -72,6 +74,26 @@ export interface Connection {
   limits: { timeoutSec: number; pageSize: number };
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface DatabaseSel {
+  mode: 'all' | 'only';
+  list?: string[];
+  /** MySQL's own databases (information_schema, mysql…) with "all" */
+  showSystem?: boolean;
+}
+
+/** A database of the server. */
+export interface DbInfo {
+  name: string;
+  system?: boolean;
+  /** -1: not known */
+  bytes: number;
+  /** -1: not known */
+  tables: number;
+  main?: boolean;
+  /** chosen for the connection, not on the server */
+  missing?: boolean;
 }
 
 export interface Status {
@@ -113,6 +135,8 @@ export interface TestResult {
   keys: number;
   error?: string;
   hostKey?: HostKeyInfo;
+  /** every database of the server (SQL) */
+  databases?: DbInfo[];
 }
 
 export interface Candidate {
@@ -131,8 +155,14 @@ export interface DbObject {
 }
 
 export interface Schema {
+  /** MySQL: the databases shown; PostgreSQL: the schemas of the database */
   databases: string[] | null;
+  /** MySQL: the database listed; PostgreSQL: the schema listed */
   current: string;
+  /** the database listed */
+  database?: string;
+  /** PostgreSQL: the schemas of the database */
+  schemas?: string[];
   tables: DbObject[] | null;
   views: DbObject[] | null;
   routines: DbObject[] | null;
@@ -363,6 +393,7 @@ export function blankConnection(projectId: string, driver: Driver = 'mysql'): Co
     host: '127.0.0.1',
     port: driverOf(driver).port,
     database: '',
+    databases: { mode: 'all' },
     user: '',
     hasPassword: false,
     savePassword: true,

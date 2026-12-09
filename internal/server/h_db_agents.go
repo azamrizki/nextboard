@@ -33,20 +33,20 @@ const (
 var dbToolList = []map[string]any{
 	{"name": "db_connections", "description": "List the project's database connections you may use: id, name, driver (mysql, mariadb, postgres, redis, valkey), environment, and what you may do (read, ask to write, write). Use the id or the name in the other db_ tools.",
 		"annotations": map[string]any{"readOnlyHint": true}, "inputSchema": toolSchema([]string{}, map[string]any{})},
-	{"name": "db_schema", "description": "List the tables, views and routines of an SQL connection (MySQL: a database, PostgreSQL: a schema), with row estimates; for Redis, the server's databases and key counts.",
+	{"name": "db_schema", "description": "List the databases an SQL connection shows, and the tables, views and routines of one of them (PostgreSQL: of one schema), with row estimates; for Redis, the server's databases and key counts.",
 		"annotations": map[string]any{"readOnlyHint": true},
-		"inputSchema": toolSchema([]string{"connection"}, map[string]any{"connection": map[string]any{"type": "string"}, "schema": map[string]any{"type": "string", "description": "a database (MySQL) or schema (PostgreSQL); empty for the connection's own"}})},
+		"inputSchema": toolSchema([]string{"connection"}, map[string]any{"connection": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string", "description": "PostgreSQL: a schema of the database (public when empty); MySQL: the same as database"}})},
 	{"name": "db_table", "description": "The structure of a table: columns with types, keys, indexes, foreign keys and the tables that point to it.",
 		"annotations": map[string]any{"readOnlyHint": true},
-		"inputSchema": toolSchema([]string{"connection", "table"}, map[string]any{"connection": map[string]any{"type": "string"}, "table": map[string]any{"type": "string"}, "schema": map[string]any{"type": "string"}})},
+		"inputSchema": toolSchema([]string{"connection", "table"}, map[string]any{"connection": map[string]any{"type": "string"}, "table": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string"}})},
 	{"name": "db_query", "description": "Run SQL that only reads (SELECT, SHOW, EXPLAIN, WITH … SELECT) in a read-only transaction. Rows are capped; columns the owner masked show as •••. To change data use db_execute.",
 		"annotations": map[string]any{"readOnlyHint": true},
-		"inputSchema": toolSchema([]string{"connection", "sql"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "schema": map[string]any{"type": "string"}, "max_rows": map[string]any{"type": "integer", "description": "at most 200"}})},
+		"inputSchema": toolSchema([]string{"connection", "sql"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string"}, "max_rows": map[string]any{"type": "integer", "description": "at most 200"}})},
 	{"name": "db_explain", "description": "Show the database's plan of a statement (EXPLAIN), without running it.",
 		"annotations": map[string]any{"readOnlyHint": true},
-		"inputSchema": toolSchema([]string{"connection", "sql"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "schema": map[string]any{"type": "string"}})},
+		"inputSchema": toolSchema([]string{"connection", "sql"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string"}})},
 	{"name": "db_execute", "description": "Run SQL that changes data or tables. Depending on the connection it runs at once or waits for the owner's approval (say why). DROP, TRUNCATE and DELETE or UPDATE without WHERE always wait for the owner. A read-only connection refuses it.",
-		"inputSchema": toolSchema([]string{"connection", "sql", "why"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "why": map[string]any{"type": "string", "description": "one line the owner reads before approving"}, "schema": map[string]any{"type": "string"}})},
+		"inputSchema": toolSchema([]string{"connection", "sql", "why"}, map[string]any{"connection": map[string]any{"type": "string"}, "sql": map[string]any{"type": "string"}, "why": map[string]any{"type": "string", "description": "one line the owner reads before approving"}, "database": map[string]any{"type": "string", "description": "a database the connection shows; empty for its main one"}, "schema": map[string]any{"type": "string"}})},
 	{"name": "db_result", "description": "The outcome of a db_execute or redis_command that was waiting for the owner's approval.",
 		"annotations": map[string]any{"readOnlyHint": true},
 		"inputSchema": toolSchema([]string{"request"}, map[string]any{"request": map[string]any{"type": "string"}})},
@@ -156,6 +156,7 @@ func dbAccessName(c dbx.Connection) string {
 func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw json.RawMessage) (string, bool) {
 	var a struct {
 		Connection string `json:"connection"`
+		Database   string `json:"database"`
 		Schema     string `json:"schema"`
 		Table      string `json:"table"`
 		SQL        string `json:"sql"`
@@ -181,7 +182,7 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 			if c.Agents.Scope == "wired" && t.dbRun == "" && !s.dbWiredTo(t.projectID, t.sessionID, c.ID) {
 				continue
 			}
-			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\tdatabase %s\tyou may: %s\n", c.ID, c.Name, c.Driver, c.Env, orDash(c.Database), dbAccessName(c))
+			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\tdatabase %s\tyou may: %s\n", c.ID, c.Name, c.Driver, c.Env, orDash(dbShown(c)), dbAccessName(c))
 		}
 		if b.Len() == 0 {
 			return "No connection of this project is shared with you.", false
@@ -210,16 +211,28 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 			b, _ := json.Marshal(info)
 			return string(b), false
 		}
-		e, err := s.dbs.SQL(ctx, c.ID)
+		e, schema, err := s.dbs.SQLFor(ctx, c, a.Database, a.Schema)
 		if err != nil {
 			return dbx.Friendly(err), true
 		}
-		sc, err := e.Schema(ctx, a.Schema)
+		sc, err := e.Schema(ctx, schema)
 		if err != nil {
 			return dbx.Friendly(err), true
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "%s · %s · open: %s (others: %s)\n", c.Name, e.Version(), sc.Current, strings.Join(sc.Databases, ", "))
+		var names []string
+		if dbs, err := s.dbs.Databases(ctx, c); err == nil {
+			for _, d := range dbs {
+				if !d.Missing {
+					names = append(names, d.Name)
+				}
+			}
+		}
+		if c.Driver == dbx.Postgres {
+			fmt.Fprintf(&b, "%s · %s · database %s (databases: %s) · schema %s (schemas: %s)\n", c.Name, e.Version(), sc.Database, strings.Join(names, ", "), sc.Current, strings.Join(sc.Schemas, ", "))
+		} else {
+			fmt.Fprintf(&b, "%s · %s · database %s (databases: %s)\n", c.Name, e.Version(), sc.Current, strings.Join(names, ", "))
+		}
 		for _, o := range sc.Tables {
 			fmt.Fprintf(&b, "table %s (≈%d rows)\n", o.Name, o.Rows)
 		}
@@ -231,11 +244,10 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 		}
 		return b.String(), false
 	case "db_table":
-		e, err := s.dbs.SQL(ctx, c.ID)
+		e, schema, err := s.dbs.SQLFor(ctx, c, a.Database, a.Schema)
 		if err != nil {
 			return dbx.Friendly(err), true
 		}
-		schema := a.Schema
 		if schema == "" {
 			if sc, err := e.Schema(ctx, ""); err == nil {
 				schema = sc.Current
@@ -260,9 +272,9 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 			}
 			sql = "EXPLAIN " + stmts[0]
 		}
-		return s.dbAgentRead(ctx, t, c, who, sql, a.Schema, a.MaxRows)
+		return s.dbAgentRead(ctx, t, c, who, sql, dbPlace{a.Database, a.Schema}, a.MaxRows)
 	case "db_execute":
-		return s.dbAgentWrite(ctx, t, c, who, a.SQL, a.Why, a.Schema, false, 0)
+		return s.dbAgentWrite(ctx, t, c, who, a.SQL, a.Why, dbPlace{a.Database, a.Schema}, false, 0)
 	case "redis_scan":
 		e, err := s.dbs.KV(ctx, c.ID)
 		if err != nil {
@@ -314,7 +326,7 @@ func (s *Server) dbTool(ctx context.Context, t remoteTarget, name string, raw js
 			s.dbs.Store.AddActivity(c.ID, dbx.Activity{At: time.Now().UTC(), Who: who, SQL: a.Command, What: "read"})
 			return dbClip(out), false
 		}
-		return s.dbAgentWrite(ctx, t, c, who, a.Command, a.Why, "", true, a.DB)
+		return s.dbAgentWrite(ctx, t, c, who, a.Command, a.Why, dbPlace{}, true, a.DB)
 	}
 	return "unknown tool " + name, true
 }
@@ -435,8 +447,25 @@ func dbCellText(v any) string {
 	return fmt.Sprint(v)
 }
 
-func (s *Server) dbAgentRead(ctx context.Context, t remoteTarget, c dbx.Connection, who, sql, schema string, maxRows int) (string, bool) {
-	e, err := s.dbs.SQL(ctx, c.ID)
+// dbPlace is where an agent's statement runs: a database of the connection and a schema there.
+type dbPlace struct{ Database, Schema string }
+
+// dbShown says which databases a connection shows, for an agent.
+func dbShown(c dbx.Connection) string {
+	if !c.Driver.IsSQL() {
+		return ""
+	}
+	if c.Databases.Mode == dbx.DatabasesOnly {
+		return strings.Join(c.Databases.List, ", ") + " (main " + c.MainDatabase() + ")"
+	}
+	if c.MainDatabase() == "" {
+		return "all"
+	}
+	return "all (main " + c.MainDatabase() + ")"
+}
+
+func (s *Server) dbAgentRead(ctx context.Context, t remoteTarget, c dbx.Connection, who, sql string, at dbPlace, maxRows int) (string, bool) {
+	e, schema, err := s.dbs.SQLFor(ctx, c, at.Database, at.Schema)
 	if err != nil {
 		return dbx.Friendly(err), true
 	}
@@ -504,6 +533,7 @@ type dbRequest struct {
 	Danger       string    `json:"danger,omitempty"`
 	Rows         int64     `json:"rows"` // -1: not known
 	Redis        bool      `json:"redis,omitempty"`
+	Database     string    `json:"database,omitempty"`
 	Schema       string    `json:"schema,omitempty"`
 	DB           int       `json:"db,omitempty"`
 	CreatedAt    time.Time `json:"createdAt"`
@@ -530,7 +560,7 @@ func (s *Server) dbPublishRequest(r *dbRequest) {
 }
 
 // dbAgentWrite runs a write of an agent now, or makes a request the owner approves.
-func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connection, who, text, why, schema string, redis bool, db int) (string, bool) {
+func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connection, who, text, why string, at dbPlace, redis bool, db int) (string, bool) {
 	if c.Security.ReadOnly {
 		s.dbs.Store.AddActivity(c.ID, dbx.Activity{At: time.Now().UTC(), Who: who, SQL: text, What: "refused", Note: "read-only connection"})
 		return c.Name + " is read-only: the owner has to turn read-only off for it to change", true
@@ -553,9 +583,11 @@ func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connect
 		for _, st := range stmts {
 			if k := dbx.Classify(st, c.Driver); k.Danger != "" {
 				danger = k.Danger
-				if e, err := s.dbs.SQL(ctx, c.ID); err == nil {
-					rows = e.Estimate(ctx, k)
+				e, _, err := s.dbs.SQLFor(ctx, c, at.Database, at.Schema)
+				if err != nil {
+					return dbx.Friendly(err), true
 				}
+				rows = e.Estimate(ctx, k)
 				break
 			}
 		}
@@ -565,7 +597,7 @@ func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connect
 	s.dbReqs.mu.Unlock()
 	needOwner := danger != "" || (c.Agents.Access == dbx.AgentsAsk && !(granted && t.sessionID != ""))
 	if !needOwner {
-		out, isErr := s.dbExecute(ctx, c, who, text, schema, redis, db, false, t)
+		out, isErr := s.dbExecute(ctx, c, who, text, at, redis, db, false, t)
 		return out, isErr
 	}
 	if strings.TrimSpace(why) == "" {
@@ -585,7 +617,7 @@ func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connect
 	now := time.Now().UTC()
 	r := &dbRequest{ID: auth.RandomID("dbr_"), State: "waiting", ConnectionID: c.ID, ConnName: c.Name, Driver: string(c.Driver), Env: string(c.Env),
 		ProjectID: c.ProjectID, WorkspaceID: t.workspaceID, SessionID: t.sessionID, Who: who, SQL: text, Why: why, Danger: danger, Rows: rows,
-		Redis: redis, Schema: schema, DB: db, CreatedAt: now, ExpiresAt: now.Add(dbExpiry), run: t.dbRun, done: make(chan struct{})}
+		Redis: redis, Database: at.Database, Schema: at.Schema, DB: db, CreatedAt: now, ExpiresAt: now.Add(dbExpiry), run: t.dbRun, done: make(chan struct{})}
 	s.dbReqs.mu.Lock()
 	s.dbReqs.m[r.ID] = r
 	s.dbReqs.mu.Unlock()
@@ -604,7 +636,7 @@ func (s *Server) dbAgentWrite(ctx context.Context, t remoteTarget, c dbx.Connect
 }
 
 // dbExecute runs an approved (or allowed) write and records it.
-func (s *Server) dbExecute(ctx context.Context, c dbx.Connection, who, text, schema string, redis bool, db int, approved bool, t remoteTarget) (string, bool) {
+func (s *Server) dbExecute(ctx context.Context, c dbx.Connection, who, text string, at dbPlace, redis bool, db int, approved bool, t remoteTarget) (string, bool) {
 	what := "ran"
 	if approved {
 		what = "approved"
@@ -623,7 +655,7 @@ func (s *Server) dbExecute(ctx context.Context, c dbx.Connection, who, text, sch
 		s.dbs.Store.AddActivity(c.ID, dbx.Activity{At: time.Now().UTC(), Who: who, SQL: text, What: what})
 		return dbClip(out), false
 	}
-	e, err := s.dbs.SQL(ctx, c.ID)
+	e, schema, err := s.dbs.SQLFor(ctx, c, at.Database, at.Schema)
 	if err != nil {
 		return dbx.Friendly(err), true
 	}
@@ -763,7 +795,7 @@ func (s *Server) handleDBRequestApprove(w http.ResponseWriter, r *http.Request, 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.Limits.TimeoutSec+30)*time.Second)
 		defer cancel()
-		out, isErr := s.dbExecute(ctx, c, req.Who, req.SQL, req.Schema, req.Redis, req.DB, true, remoteTarget{dbRun: req.run})
+		out, isErr := s.dbExecute(ctx, c, req.Who, req.SQL, dbPlace{req.Database, req.Schema}, req.Redis, req.DB, true, remoteTarget{dbRun: req.run})
 		state := "done"
 		if isErr {
 			state = "failed"

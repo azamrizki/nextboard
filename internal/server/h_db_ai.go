@@ -175,9 +175,10 @@ func (s *Server) handleDBAIFilters(w http.ResponseWriter, r *http.Request, _ *pr
 		return
 	}
 	var b struct {
-		Schema string `json:"schema"`
-		Table  string `json:"table"`
-		Text   string `json:"text"`
+		Database string `json:"database"`
+		Schema   string `json:"schema"`
+		Table    string `json:"table"`
+		Text     string `json:"text"`
 	}
 	if !decode(w, r, &b) {
 		return
@@ -186,11 +187,12 @@ func (s *Server) handleDBAIFilters(w http.ResponseWriter, r *http.Request, _ *pr
 		writeErrCode(w, http.StatusBadRequest, "invalid", "text: 1 to 2000 characters")
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, b.Database, b.Schema)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
+	b.Schema = schema
 	t, err := e.Table(r.Context(), b.Schema, b.Table)
 	if err != nil {
 		dbError(w, err)
@@ -267,11 +269,12 @@ func (s *Server) handleDBAISQL(w http.ResponseWriter, r *http.Request, _ *princi
 		return
 	}
 	var b struct {
-		Mode   string `json:"mode"` // write, explain, fix, optimize
-		SQL    string `json:"sql"`
-		Prompt string `json:"prompt"`
-		Error  string `json:"error"`
-		Schema string `json:"schema"`
+		Mode     string `json:"mode"` // write, explain, fix, optimize
+		SQL      string `json:"sql"`
+		Prompt   string `json:"prompt"`
+		Error    string `json:"error"`
+		Database string `json:"database"`
+		Schema   string `json:"schema"`
 	}
 	if !decode(w, r, &b) {
 		return
@@ -280,12 +283,12 @@ func (s *Server) handleDBAISQL(w http.ResponseWriter, r *http.Request, _ *princi
 		writeErrCode(w, http.StatusBadRequest, "invalid", "too long for SmartDB")
 		return
 	}
-	e, err := s.dbs.SQL(r.Context(), c.ID)
+	e, schema, err := s.dbs.SQLFor(r.Context(), c, b.Database, b.Schema)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	text, current := s.dbSchemaText(r.Context(), e, b.Schema, nil)
+	text, current := s.dbSchemaText(r.Context(), e, schema, nil)
 	dialect := dbDialectName(c) + " (" + e.Version() + ")"
 	var task string
 	switch b.Mode {
@@ -342,8 +345,9 @@ func (s *Server) handleDBAIChat(w http.ResponseWriter, r *http.Request, _ *princ
 			Role string `json:"role"`
 			Text string `json:"text"`
 		} `json:"history"`
-		Table  string `json:"table"`
-		Schema string `json:"schema"`
+		Table    string `json:"table"`
+		Database string `json:"database"`
+		Schema   string `json:"schema"`
 	}
 	if !decode(w, r, &b) {
 		return
@@ -372,9 +376,9 @@ func (s *Server) handleDBAIChat(w http.ResponseWriter, r *http.Request, _ *princ
 	for _, x := range dbToolList {
 		tools = append(tools, "mcp__nextboard__"+x["name"].(string))
 	}
-	system := fmt.Sprintf(`You are SmartDB, the database assistant in NextBoard, for the connection %q (%s, %s environment, project database %s). The owner asks about this database.
+	system := fmt.Sprintf(`You are SmartDB, the database assistant in NextBoard, for the connection %q (%s, %s environment, databases %s). The owner asks about this connection; the db_ tools take a database argument for the others.
 Look before you answer: use the mcp__nextboard__ tools (db_schema, db_table, db_query, db_explain; for Redis redis_scan, redis_get, redis_command). Run small queries that only read, with LIMIT, and never guess a number. Only db_execute changes data, it may wait for the owner's approval, and you use it only when the owner asks for a change.
-Answer in the language of the question, short: the finding first, with its key numbers, then how you know (the query when it helps, as SQL in a code block). Columns shown as ••• are hidden from you on purpose.`, c.Name, dbDialectName(c), c.Env, orDash(c.Database))
+Answer in the language of the question, short: the finding first, with its key numbers, then how you know (the query when it helps, as SQL in a code block). Columns shown as ••• are hidden from you on purpose.`, c.Name, dbDialectName(c), c.Env, orDash(dbShown(c)))
 	var p strings.Builder
 	for _, h := range b.History {
 		if len(h.Text) > 4000 {
@@ -383,7 +387,11 @@ Answer in the language of the question, short: the finding first, with its key n
 		fmt.Fprintf(&p, "%s: %s\n\n", map[bool]string{true: "SmartDB", false: "Owner"}[h.Role == "assistant"], h.Text)
 	}
 	if b.Table != "" {
-		fmt.Fprintf(&p, "(The owner is looking at the table %s in %s.)\n\n", b.Table, orDash(b.Schema))
+		where := orDash(b.Schema)
+		if b.Database != "" && b.Database != b.Schema {
+			where = "the database " + b.Database + ", schema " + where
+		}
+		fmt.Fprintf(&p, "(The owner is looking at the table %s in %s.)\n\n", b.Table, where)
 	}
 	p.WriteString("Owner: " + b.Message)
 	remote := &jobs.RemoteRunner{MCPConfig: agent.ClaudeMCPConfig(strings.TrimSuffix(s.hookURL, "/nb/hook")+"/nb/mcp-job", nil), Tools: tools, Prompt: system}

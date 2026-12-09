@@ -4,17 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Schema is what the side panel lists of a connection.
 type Schema struct {
-	// Databases (MySQL) or schemas (PostgreSQL) the tree shows; Current is the one open by default.
+	// Databases (MySQL) or schemas (PostgreSQL) the tree shows; Current is the one listed (MySQL:
+	// a database, PostgreSQL: a schema). Older readers use these two.
 	Databases []string `json:"databases"`
 	Current   string   `json:"current"`
-	Tables    []Object `json:"tables"`
-	Views     []Object `json:"views"`
-	Routines  []Object `json:"routines"`
+	// Database is the database listed; Schemas its schemas (PostgreSQL).
+	Database string   `json:"database,omitempty"`
+	Schemas  []string `json:"schemas,omitempty"`
+	Tables   []Object `json:"tables"`
+	Views    []Object `json:"views"`
+	Routines []Object `json:"routines"`
 }
 
 // Object is a table, a view or a routine.
@@ -23,6 +29,19 @@ type Object struct {
 	Type  string `json:"type"`
 	Rows  int64  `json:"rows"` // an estimate, -1 when unknown
 	Bytes int64  `json:"bytes,omitempty"`
+}
+
+// DBInfo is a database of the server.
+type DBInfo struct {
+	Name string `json:"name"`
+	// System: the server's own (information_schema, mysql…)
+	System bool  `json:"system,omitempty"`
+	Bytes  int64 `json:"bytes"`  // -1: not known
+	Tables int   `json:"tables"` // -1: not known
+	// Main: the connection's main database
+	Main bool `json:"main,omitempty"`
+	// Missing: chosen for the connection but not on the server (anymore)
+	Missing bool `json:"missing,omitempty"`
 }
 
 // Column of a table.
@@ -75,6 +94,7 @@ type dialect interface {
 	param(n int) string
 	version(ctx context.Context, q querier) (string, error)
 	schema(ctx context.Context, q querier, c Connection, current string) (*Schema, error)
+	databases(ctx context.Context, q querier) ([]DBInfo, error)
 	table(ctx context.Context, q querier, schema, name string) (*TableInfo, error)
 	// threadID and kill stop a running statement on the server (MySQL); nil-safe no-ops elsewhere
 	threadID(ctx context.Context, conn *sql.Conn) int64
@@ -125,28 +145,28 @@ func (myDialect) version(ctx context.Context, q querier) (string, error) {
 
 func (myDialect) schema(ctx context.Context, q querier, c Connection, current string) (*Schema, error) {
 	out := &Schema{}
-	if c.ShowAll || c.Database == "" {
+	if c.Databases.Mode != DatabasesOnly {
 		rows, err := q.QueryContext(ctx, "SHOW DATABASES")
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var n string
-			if rows.Scan(&n) == nil {
+			if rows.Scan(&n) == nil && (c.Databases.ShowSystem || !IsSystemDB(c.Driver, n) || n == c.Database) {
 				out.Databases = append(out.Databases, n)
 			}
 		}
 		rows.Close()
 	} else {
-		out.Databases = []string{c.Database}
+		out.Databases = slices.Clone(c.Databases.List)
 	}
 	if current == "" {
 		current = c.Database
 	}
 	if current == "" && len(out.Databases) > 0 {
-		current = firstUser(out.Databases, "information_schema", "mysql", "performance_schema", "sys")
+		current = firstUser(out.Databases, systemDBs...)
 	}
-	out.Current = current
+	out.Current, out.Database = current, current
 	if current == "" {
 		return out, nil
 	}
@@ -178,6 +198,44 @@ func (myDialect) schema(ctx context.Context, q querier, c Connection, current st
 			}
 		}
 		rows.Close()
+	}
+	return out, nil
+}
+
+func (myDialect) databases(ctx context.Context, q querier) ([]DBInfo, error) {
+	var out []DBInfo
+	// sizes and table counts, when information_schema answers in time; names alone otherwise
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := q.QueryContext(sctx, `SELECT s.SCHEMA_NAME, COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0), COUNT(t.TABLE_NAME)
+		FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
+		GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME`)
+	if err == nil {
+		for rows.Next() {
+			var d DBInfo
+			if rows.Scan(&d.Name, &d.Bytes, &d.Tables) == nil {
+				out = append(out, d)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+	}
+	if err != nil {
+		out = nil
+		rows, err := q.QueryContext(ctx, "SHOW DATABASES")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n string
+			if rows.Scan(&n) == nil {
+				out = append(out, DBInfo{Name: n, Bytes: -1, Tables: -1})
+			}
+		}
+	}
+	for i := range out {
+		out[i].System = IsSystemDB(MySQL, out[i].Name)
 	}
 	return out, nil
 }
@@ -379,7 +437,8 @@ func (pgDialect) schema(ctx context.Context, q querier, c Connection, current st
 			current = out.Databases[0]
 		}
 	}
-	out.Current = current
+	out.Current, out.Schemas = current, out.Databases
+	_ = q.QueryRowContext(ctx, "SELECT current_database()").Scan(&out.Database)
 	rows, err = q.QueryContext(ctx, `SELECT c.relname, c.relkind::text, CASE WHEN c.reltuples < 0 THEN -1 ELSE c.reltuples::bigint END,
 		CASE WHEN c.relkind IN ('r','m','p') THEN pg_total_relation_size(c.oid) ELSE 0 END
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -415,6 +474,23 @@ func (pgDialect) schema(ctx context.Context, q querier, c Connection, current st
 		rows.Close()
 	}
 	return out, nil
+}
+
+func (pgDialect) databases(ctx context.Context, q querier) ([]DBInfo, error) {
+	rows, err := q.QueryContext(ctx, `SELECT datname, CASE WHEN has_database_privilege(datname, 'CONNECT') THEN pg_database_size(datname) ELSE -1 END
+		FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DBInfo
+	for rows.Next() {
+		d := DBInfo{Tables: -1}
+		if rows.Scan(&d.Name, &d.Bytes) == nil {
+			out = append(out, d)
+		}
+	}
+	return out, rows.Err()
 }
 
 func (d pgDialect) table(ctx context.Context, q querier, schema, name string) (*TableInfo, error) {

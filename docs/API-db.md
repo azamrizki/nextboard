@@ -1,6 +1,6 @@
 # Database browser
 
-A database client of the hub's own, in the spirit of DBeaver and TablePlus: a project's MySQL, MariaDB, PostgreSQL, Redis and Valkey connections, their tables and keys, an SQL editor, and SmartDB (the owner's agent CLI reading the database for them). The hub connects; a browser never reaches a database. Package `internal/dbx`, handlers `internal/server/h_db.go`, `h_db_agents.go` (agent tools and approvals), `h_db_ai.go` (SmartDB); client `web/src/db/`: the Code view's Databases side view (`db/Side.tsx`) whose tables, queries and Redis keys open as editor tabs (`studio/code/tools/DbTool.tsx`, a `db` tool tab whose argument says what it shows, `db/tabs.ts`), and the board's Database card (`board/tiles/DatabaseTile.tsx`).
+A database client of the hub's own, in the spirit of DBeaver and TablePlus: a project's MySQL, MariaDB, PostgreSQL, Redis and Valkey connections, their tables and keys, an SQL editor, and SmartDB (the owner's agent CLI reading the database for them). The hub connects; a browser never reaches a database. Package `internal/dbx`, handlers `internal/server/h_db.go`, `h_db_agents.go` (agent tools and approvals), `h_db_ai.go` (SmartDB); client `web/src/db/`: the Code view's Databases side view (`db/Side.tsx`: a tree per connection, its databases, PostgreSQL's schemas, their tables) whose tables, queries and Redis keys open as editor tabs (`studio/code/tools/DbTool.tsx`, a `db` tool tab whose argument says what it shows, `db/tabs.ts`), and the board's Database card (`board/tiles/DatabaseTile.tsx`).
 
 ## Model
 
@@ -21,7 +21,8 @@ Files under the data folder (0600, written atomically):
 {
   "id": "db_8df04a815c8cb29f", "projectId": "p_…", "name": "shop", "description": "", "group": "",
   "driver": "postgres", "env": "staging",
-  "host": "10.0.0.5", "port": 5432, "database": "shop", "user": "app", "showAll": false,
+  "host": "10.0.0.5", "port": 5432, "database": "shop", "user": "app",
+  "databases": { "mode": "only", "list": ["shop", "shop_archive"], "showSystem": false },
   "hasPassword": true, "savePassword": true,
   "tls": "preferred", "props": { "search_path": "app,public" }, "redisDb": 0,
   "reach": { "kind": "ssh", "hops": [ { "host": "bastion.example", "port": 22, "user": "deploy", "auth": "key", "keyPath": "~/.ssh/id_ed25519", "hostKey": "SHA256:…", "hasSecret": false, "hasKey": false } ],
@@ -42,6 +43,7 @@ Files under the data folder (0600, written atomically):
   | Production | **yes** | yes | yes |
 
 - **`reach`**: how the hub gets there. `direct` dials `host:port` itself. `machine` goes over the SSH connection NextBoard already keeps to one of the project's machines (`machineId`, `direct-tcpip`): `host:port` are then as that machine sees them. `ssh` is a tunnel of its own (below).
+- **`database`** and **`databases`** (SQL): which databases of the server the connection shows, like DBeaver's navigator. `databases.mode` `all` shows every database of the server, new ones too (MySQL's own `information_schema`, `mysql`, `performance_schema`, `sys` only with `showSystem`); `only` shows those of `list`. `database` is the **main** one: open first in the tree, and the one an editor, a table request or an agent uses when it names none (PostgreSQL: `postgres` when empty); with `only` it is one of the list (the first when not). The choice says what is shown and may be named, not what the user may reach: SQL still reaches what the server allows. An older connection's `database` and `showAll` read as `all` (MySQL with `showAll` or no database, system databases shown) or `only` that one database, so it shows what it showed. On MySQL a database is a schema; PostgreSQL cannot change databases on a connection, so each other database opened gets a pool of its own over the same way in (a tunnel is shared), at most 8 at once, closed after 10 idle minutes; its schemas are all shown.
 - **`savePassword: false`**: the password is asked when connecting (`409 password_needed`) and kept in the hub's memory until it restarts.
 - **`agents`**: what agents of the project may do (Agents, below); `askBar` and `editorAi` turn SmartDB's Ask bar and the SQL editor's SmartDB menu off.
 - **`limits`**: a statement stops after `timeoutSec`; a table page has `pageSize` rows.
@@ -63,21 +65,22 @@ All need a signed-in owner; bodies are JSON (at most 1 MB).
 | `GET /api/projects/{id}/dbs` | `{connections, status}`: `status[id] = {connected, version, since, tunnel, localPort, passwordNeeded, error}` |
 | `POST /api/projects/{id}/dbs` | `{connection, secrets, detectRef?}` → `201` the connection |
 | `GET /api/projects/{id}/dbs/detect` | `{candidates: [{source, part, connection, hasPassword, ref}]}`: connections found in the `.env` files of the project's folders (Laravel `DB_*`, `DATABASE_URL`, `REDIS_URL`, `REDIS_*`), on This PC or the machines of its parts. A candidate's password is never sent: `detectRef` names it for create and test |
-| `POST /api/dbs/test` | `{connection, secrets, id?, detectRef?}` → `{ok, version, ms, hops: [{host, ms, error}], tables, keys, error, hostKey?}`. With `id`, secrets not given are the kept ones |
+| `POST /api/dbs/test` | `{connection, secrets, id?, detectRef?}` → `{ok, version, ms, hops: [{host, ms, error}], tables, keys, error, hostKey?, databases?}`. `databases`: every database of an SQL server `[{name, system, bytes, tables}]` (−1 not known), for choosing those shown. With `id`, secrets not given are the kept ones |
 | `GET /api/dbs/{id}` | `{connection, status}` |
 | `PUT /api/dbs/{id}` | `{connection, secrets}`: replaces it; a secret left out stays as kept, `""` removes it. The live connection closes |
 | `DELETE /api/dbs/{id}` | Forgets it, its secrets, history and activity. The database is not touched |
 | `POST /api/dbs/{id}/trust` | `{hop, fingerprint}`: pins a hop's host key |
 | `POST /api/dbs/{id}/password` | `{password}`: for a connection that does not save it |
 | `POST /api/dbs/{id}/disconnect` | Closes it (and its tunnel) |
-| `GET /api/dbs/{id}/schema?current=` | SQL: `{schema: {databases, current, tables, views, routines}}` (objects `{name, type, rows, bytes}`; `rows` −1 when the server has no estimate). Redis: `{kv: {version, db, dbs: {"0": 812}, memory, clients, mode, slowLog}}` |
-| `GET /api/dbs/{id}/table?schema=&name=` | `{schema, name, columns, indexes, foreignKeys, referencedBy, primaryKey, ddl, rows}` (cached 20 s) |
-| `POST /api/dbs/{id}/rows` | `{schema, table, filters, where, sort, offset, limit}` → `{columns, rows, total, ms, sql}`. Filters `{column, op, value?, values?}` with `op` `= != < <= > >= like` `not like` `contains starts ends` `in` `not in` `null` `not null` `between`; `where` is raw SQL without `;`. `total` −1 when not counted in time |
-| `POST /api/dbs/{id}/run` | `{session, sql, schema?, confirmed?, confirmName?, maxRows?}` → `{results: [{sql, kind, columns, rows, truncated, affected, ms, error, pending, notice}]}`. One result per statement |
-| `POST /api/dbs/{id}/sessions/{sid}/finish` | `{commit}`: commits or rolls back the session's open transaction |
-| `POST /api/dbs/{id}/sessions/{sid}/cancel` | `{stopped}`: stops what the session runs (`KILL QUERY` on MySQL, the driver's cancel request on PostgreSQL) |
-| `POST /api/dbs/{id}/apply` | Grid edits: `{schema, table, changes: [{op: update|insert|delete, key, set}], preview?, confirmed?}` → `{sql, affected}`. One transaction; an UPDATE or DELETE that would touch other than exactly one row rolls all of it back |
-| `POST /api/dbs/{id}/export` | `{rows: <rows request>} | {sql, schema}`, `format` `csv`, `json` or `sql` (INSERTs), `table?` → the file, streamed from a read-only transaction, at most 1,000,000 rows |
+| `GET /api/dbs/{id}/databases` | SQL: `{databases: [{name, system, bytes, tables, main, missing}], main}`: those the connection shows, in its order with `only` (`missing`: chosen, not on the server) |
+| `GET /api/dbs/{id}/schema?database=&schema=` | SQL: `{schema: {database, schemas, databases, current, tables, views, routines}}` of a database (none: the main one) and, on PostgreSQL, one of its schemas (`public` or the first when none; `schemas` lists them). On MySQL `schema` names the database too, and `databases` lists those shown. `current` is the database (MySQL) or schema (PostgreSQL) listed; `?current=` is read as `schema`. Objects `{name, type, rows, bytes}`; `rows` −1 when the server has no estimate. A database the connection does not show: `400`. Redis: `{kv: {version, db, dbs: {"0": 812}, memory, clients, mode, slowLog}}` |
+| `GET /api/dbs/{id}/table?database=&schema=&name=` | `{schema, name, columns, indexes, foreignKeys, referencedBy, primaryKey, ddl, rows}` (cached 20 s) |
+| `POST /api/dbs/{id}/rows` | `{database?, schema, table, filters, where, sort, offset, limit}` → `{columns, rows, total, ms, sql}`. Filters `{column, op, value?, values?}` with `op` `= != < <= > >= like` `not like` `contains starts ends` `in` `not in` `null` `not null` `between`; `where` is raw SQL without `;`. `total` −1 when not counted in time |
+| `POST /api/dbs/{id}/run` | `{session, sql, database?, schema?, confirmed?, confirmName?, maxRows?}` → `{results: [{sql, kind, columns, rows, truncated, affected, ms, error, pending, notice}]}`. One result per statement |
+| `POST /api/dbs/{id}/sessions/{sid}/finish` | `{commit, database?}`: commits or rolls back the session's open transaction (on PostgreSQL a session lives in its database's pool) |
+| `POST /api/dbs/{id}/sessions/{sid}/cancel?database=` | `{stopped}`: stops what the session runs (`KILL QUERY` on MySQL, the driver's cancel request on PostgreSQL) |
+| `POST /api/dbs/{id}/apply` | Grid edits: `{database?, schema, table, changes: [{op: update|insert|delete, key, set}], preview?, confirmed?}` → `{sql, affected}`. One transaction; an UPDATE or DELETE that would touch other than exactly one row rolls all of it back |
+| `POST /api/dbs/{id}/export` | `{rows: <rows request>} | {sql, database?, schema}`, `format` `csv`, `json` or `sql` (INSERTs), `table?` → the file, streamed from a read-only transaction, at most 1,000,000 rows |
 | `GET /api/dbs/{id}/history?limit=` | `{items: [{at, sql, kind, rows, ms, error, who}]}` |
 | `GET /api/dbs/{id}/activity?limit=` | `{items: [{at, who, sql, rows, what, note, error}]}` |
 | `GET /api/dbs/{id}/keys?db=&cursor=&match=&type=&count=` | Redis: `{keys: [{name, type, ttl}], cursor, total}` by SCAN (never KEYS); `ttl` in ms, −1 none |
@@ -88,9 +91,9 @@ All need a signed-in owner; bodies are JSON (at most 1 MB).
 | `GET /api/db-requests` | Agents' requests to write (Agents) |
 | `POST /api/db-requests/{id}/approve` | `{session?, confirmName?}` |
 | `POST /api/db-requests/{id}/deny` | `{note?}` |
-| `POST /api/dbs/{id}/ai/filters` | SmartDB's Ask bar: `{schema, table, text}` → `{filters, sort, where, note}` |
-| `POST /api/dbs/{id}/ai/sql` | `{mode: write|explain|fix|optimize, sql, prompt, error, schema}` → `{sql, text}` |
-| `POST /api/dbs/{id}/ai/chat` | `{message, history, table?, schema?}` → `202 {run, jobId}`; the answer comes as events |
+| `POST /api/dbs/{id}/ai/filters` | SmartDB's Ask bar: `{database?, schema, table, text}` → `{filters, sort, where, note}` |
+| `POST /api/dbs/{id}/ai/sql` | `{mode: write|explain|fix|optimize, sql, prompt, error, database?, schema}` → `{sql, text}` |
+| `POST /api/dbs/{id}/ai/chat` | `{message, history, table?, database?, schema?}` → `202 {run, jobId}`; the answer comes as events |
 
 A **session** is one editor tab: its own server connection, so `BEGIN`, `SET`, `USE` and temporary tables hold across runs (at most 32 per connection; idle ones close). `run` on a session with a statement waiting (`pending`) answers `409 pending` until it is committed or rolled back.
 
@@ -110,7 +113,7 @@ Values a browser cannot show as they are come as objects: integers beyond 2^53 a
 
 ## Agents
 
-Agents of the project get these MCP tools (in Claude's allowed tools): `db_connections`, `db_schema`, `db_table`, `db_query`, `db_explain`, `db_execute`, `db_result`, `redis_scan`, `redis_get`, `redis_command`. Per connection, `agents.access`:
+Agents of the project get these MCP tools (in Claude's allowed tools): `db_connections`, `db_schema`, `db_table`, `db_query`, `db_explain`, `db_execute`, `db_result`, `redis_scan`, `redis_get`, `redis_command`. The SQL ones take `database` (one the connection shows; none: its main one) and `schema` (PostgreSQL; on MySQL the same as `database`, as older agents send it); `db_schema` also lists the databases shown, and `db_connections` says which. Per connection, `agents.access` (for all its databases):
 
 | Access | Agents may |
 |---|---|

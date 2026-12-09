@@ -4,7 +4,7 @@
 // every device sees the same, and a console wired to it may use the connection when that
 // connection lets only wired consoles in (Agents › Which agents).
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import { errorMessage } from '../../api';
 import { Button } from '../../components/Button';
@@ -117,18 +117,45 @@ function CardTables({ conn, active, onOpen }: { conn: Connection; active: DbTarg
   const [error, setError] = useState('');
   const rev = useSchemaRev(conn.id);
   const [run, dialog] = useConfirmRunner(conn);
+  const pg = conn.driver === 'postgres';
+  // the database it lists ("" the main one), of those the connection shows
+  const [db, setDb] = useState('');
+  const [dbs, setDbs] = useState<string[]>([]);
+  const load = useCallback(() => run(() => (pg ? dbApi.schema(conn.id, '', db) : dbApi.schema(conn.id, db))), [conn.id, db, pg, run]);
   useEffect(() => {
     let live = true;
-    void run(() => dbApi.schema(conn.id))
+    void load()
       .then((r) => live && r?.schema && setSc(r.schema))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
     };
-  }, [conn.id, rev, run]);
+  }, [load, rev]);
+  useEffect(() => {
+    let live = true;
+    dbApi
+      .databases(conn.id)
+      .then((r) => live && setDbs(r.databases.filter((d) => !d.missing).map((d) => d.name)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [conn.id, conn.updatedAt]);
   const tables = sc?.tables ?? [];
+  const shownDb = db || sc?.database || '';
   return (
     <nav className="db-card-side" aria-label={`${conn.name} tables`}>
+      {dbs.length > 1 && (
+        <label className="db-side-select">
+          <Icon name="database" />
+          <select value={shownDb} onChange={(e) => setDb(e.target.value)} aria-label="Database">
+            {!dbs.includes(shownDb) && <option>{shownDb}</option>}
+            {dbs.map((d) => (
+              <option key={d}>{d}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="db-sec-h is-static">
         <span>Tables</span>
         <span className="db-sec-n">{tables.length}</span>
@@ -141,18 +168,18 @@ function CardTables({ conn, active, onOpen }: { conn: Connection; active: DbTarg
       )}
       <div className="db-card-list">
         {tables.map((t) => (
-          <button key={t.name} type="button" className={`db-it ${active?.kind === 'table' && active.table === t.name ? 'is-on' : ''}`} onClick={() => onOpen({ kind: 'table', conn: conn.id, schema: sc!.current, table: t.name })} title={t.rows >= 0 ? `≈${t.rows.toLocaleString()} rows` : undefined}>
+          <button key={t.name} type="button" className={`db-it ${active?.kind === 'table' && active.table === t.name ? 'is-on' : ''}`} onClick={() => onOpen({ kind: 'table', conn: conn.id, schema: sc!.current, table: t.name, ...(pg && db ? { database: db } : {}) })} title={t.rows >= 0 ? `≈${t.rows.toLocaleString()} rows` : undefined}>
             <Icon name="table" />
             <span className="truncate">{t.name}</span>
             {t.rows >= 0 && <span className="db-it-n">{compactNum(t.rows)}</span>}
           </button>
         ))}
-        <button type="button" className={`db-it ${active?.kind === 'query' ? 'is-on' : ''}`} onClick={() => onOpen({ kind: 'query', conn: conn.id, id: active?.kind === 'query' ? active.id : newQueryId(1) })}>
+        <button type="button" className={`db-it ${active?.kind === 'query' ? 'is-on' : ''}`} onClick={() => onOpen({ kind: 'query', conn: conn.id, id: active?.kind === 'query' ? active.id : newQueryId(1), ...(shownDb ? { database: shownDb } : {}) })}>
           <Icon name="file" />
           <span>New query</span>
         </button>
       </div>
-      <Button size="sm" variant="ghost" icon="refresh" className="db-card-refresh" onClick={() => void run(() => dbApi.schema(conn.id)).then((r) => r?.schema && setSc(r.schema))}>
+      <Button size="sm" variant="ghost" icon="refresh" className="db-card-refresh" onClick={() => void load().then((r) => r?.schema && setSc(r.schema))}>
         Refresh
       </Button>
       {dialog}

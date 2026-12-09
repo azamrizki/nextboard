@@ -34,12 +34,33 @@ type live struct {
 	at  time.Time
 	ver string
 	ms  int64
+
+	// the other databases of a PostgreSQL server, each its own pool over the same way in
+	dial   DialFunc
+	pw     string
+	mu     sync.Mutex
+	others map[string]*otherDB
 }
+
+// otherDB is the pool of a PostgreSQL database other than the main one.
+type otherDB struct {
+	e  *sqlEngine
+	at time.Time
+}
+
+// maxOtherDBs bounds the other databases open at once; the least recently used closes first.
+const maxOtherDBs = 8
 
 func (l *live) close() {
 	if l.sql != nil {
 		l.sql.close()
 	}
+	l.mu.Lock()
+	for n, o := range l.others {
+		o.e.close()
+		delete(l.others, n)
+	}
+	l.mu.Unlock()
 	if l.kv != nil {
 		l.kv.close()
 	}
@@ -120,7 +141,55 @@ func (s *Service) reap() {
 		if l.sql != nil {
 			l.sql.reap(sessionIdle)
 		}
+		l.reapOthers(idleClose)
 	}
+}
+
+// reapOthers closes the other databases unused for idle.
+func (l *live) reapOthers(idle time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for n, o := range l.others {
+		o.e.reap(sessionIdle)
+		if time.Since(o.at) > idle && o.e.idle() {
+			o.e.close()
+			delete(l.others, n)
+		}
+	}
+}
+
+// other gives the pool of another PostgreSQL database, opening it the first time.
+func (l *live) other(ctx context.Context, name string, st *Store) (*sqlEngine, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if o := l.others[name]; o != nil {
+		o.at = time.Now()
+		return o.e, nil
+	}
+	if len(l.others) >= maxOtherDBs {
+		var oldest string
+		for n, o := range l.others {
+			if o.e.idle() && (oldest == "" || o.at.Before(l.others[oldest].at)) {
+				oldest = n
+			}
+		}
+		if oldest == "" {
+			return nil, fmt.Errorf("%d other databases hold an open transaction: finish one first", len(l.others))
+		}
+		l.others[oldest].e.close()
+		delete(l.others, oldest)
+	}
+	c := l.c
+	c.Database = name
+	e, err := newSQLEngine(ctx, c, l.pw, l.dial, st)
+	if err != nil {
+		return nil, err
+	}
+	if l.others == nil {
+		l.others = map[string]*otherDB{}
+	}
+	l.others[name] = &otherDB{e: e, at: time.Now()}
+	return e, nil
 }
 
 // Drop closes a connection (its settings changed, or it was removed).
@@ -234,7 +303,7 @@ func (s *Service) openLive(ctx context.Context, c Connection, sec opened) (*live
 	if err != nil {
 		return nil, hops, err
 	}
-	l := &live{c: c, tun: tun, at: time.Now()}
+	l := &live{c: c, tun: tun, at: time.Now(), dial: dial, pw: sec.Password}
 	if c.Driver.IsSQL() {
 		e, err := newSQLEngine(ctx, c, sec.Password, dial, s.Store)
 		if err != nil {
@@ -318,6 +387,82 @@ func (s *Service) SQL(ctx context.Context, id string) (*sqlEngine, error) {
 	return l.sql, nil
 }
 
+// SQLFor gives the engine of a connection's database and the schema to use there. database ""
+// is the main one; on MySQL a database is a schema, and schema alone (older callers) names it.
+// A database the connection does not show is refused.
+func (s *Service) SQLFor(ctx context.Context, c Connection, database, schema string) (*sqlEngine, string, error) {
+	if c.Driver != Postgres {
+		if database == "" {
+			database = schema
+		}
+		if !c.Shows(database) {
+			return nil, "", notShown(c, database)
+		}
+		e, err := s.SQL(ctx, c.ID)
+		return e, database, err
+	}
+	if !c.Shows(database) {
+		return nil, "", notShown(c, database)
+	}
+	l, err := s.get(ctx, c.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	if l.sql == nil {
+		return nil, "", invalid("not an SQL connection")
+	}
+	if database == "" || database == l.c.MainDatabase() {
+		return l.sql, schema, nil
+	}
+	e, err := l.other(ctx, database, s.Store)
+	return e, schema, err
+}
+
+func notShown(c Connection, database string) error {
+	return invalid("%q is not shown on the connection %s: choose it in the connection's Databases", database, c.Name)
+}
+
+// Databases lists the databases a connection shows, the main one marked; chosen ones the server
+// does not have are marked missing.
+func (s *Service) Databases(ctx context.Context, c Connection) ([]DBInfo, error) {
+	e, err := s.SQL(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	all, err := e.Databases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pickDatabases(c, all), nil
+}
+
+// pickDatabases keeps the databases of a server the connection shows.
+func pickDatabases(c Connection, all []DBInfo) []DBInfo {
+	main := c.MainDatabase()
+	out := []DBInfo{}
+	if c.Databases.Mode == DatabasesOnly {
+		for _, n := range c.Databases.List {
+			d := DBInfo{Name: n, Bytes: -1, Tables: -1, Missing: true}
+			for _, x := range all {
+				if x.Name == n {
+					d = x
+				}
+			}
+			out = append(out, d)
+		}
+	} else {
+		for _, d := range all {
+			if !d.System || c.Databases.ShowSystem || d.Name == main {
+				out = append(out, d)
+			}
+		}
+	}
+	for i := range out {
+		out[i].Main = out[i].Name == main
+	}
+	return out
+}
+
 // KV gives the open key-value engine of a connection.
 func (s *Service) KV(ctx context.Context, id string) (*kvEngine, error) {
 	l, err := s.get(ctx, id)
@@ -372,14 +517,16 @@ func (s *Service) StatusOf(id string) Status {
 
 // TestResult is how a test of a connection's settings went.
 type TestResult struct {
-	OK      bool          `json:"ok"`
-	Version string        `json:"version,omitempty"`
-	MS      int64         `json:"ms"`
-	Hops    []HopResult   `json:"hops,omitempty"`
-	Tables  int           `json:"tables"`
-	Keys    int64         `json:"keys"`
-	Error   string        `json:"error,omitempty"`
-	HostKey *HostKeyError `json:"hostKey,omitempty"`
+	OK      bool        `json:"ok"`
+	Version string      `json:"version,omitempty"`
+	MS      int64       `json:"ms"`
+	Hops    []HopResult `json:"hops,omitempty"`
+	Tables  int         `json:"tables"`
+	Keys    int64       `json:"keys"`
+	// Databases of the server (SQL), every one, for choosing those the connection shows
+	Databases []DBInfo      `json:"databases,omitempty"`
+	Error     string        `json:"error,omitempty"`
+	HostKey   *HostKeyError `json:"hostKey,omitempty"`
 }
 
 // Test opens a connection with unsaved settings (secrets from sec, else those kept for id),
@@ -435,6 +582,9 @@ func (s *Service) Test(ctx context.Context, c Connection, sec Secrets, id string
 	if l.sql != nil {
 		if sc, err := l.sql.Schema(ctx, ""); err == nil {
 			r.Tables = len(sc.Tables)
+		}
+		if dbs, err := l.sql.Databases(ctx); err == nil {
+			r.Databases = dbs
 		}
 	}
 	if l.kv != nil {

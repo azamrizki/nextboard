@@ -16,10 +16,11 @@ const ExportRows = 1_000_000
 
 // ExportRequest is a download of a table view or of a query's rows.
 type ExportRequest struct {
-	Rows   *RowsRequest `json:"rows,omitempty"`
-	SQL    string       `json:"sql,omitempty"`
-	Schema string       `json:"schema,omitempty"`
-	Format string       `json:"format"` // csv, json, sql
+	Rows     *RowsRequest `json:"rows,omitempty"`
+	SQL      string       `json:"sql,omitempty"`
+	Database string       `json:"database,omitempty"`
+	Schema   string       `json:"schema,omitempty"`
+	Format   string       `json:"format"` // csv, json, sql
 	// Table names the INSERTs of an SQL export (the table of a table view by default)
 	Table string `json:"table,omitempty"`
 }

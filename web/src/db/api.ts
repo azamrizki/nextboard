@@ -6,6 +6,7 @@ import type {
   Candidate,
   Change,
   Connection,
+  DbInfo,
   DbRequest,
   Filter,
   HistoryItem,
@@ -26,6 +27,11 @@ import type {
 const enc = encodeURIComponent;
 const get = <T>(p: string) => apiRequest<T>('GET', p);
 const post = <T>(p: string, b?: unknown) => apiRequest<T>('POST', p, b ?? {});
+// ?database=&schema=, the empty ones left out
+const at = (database = '', schema = '', more = '') => {
+  const q = [database && `database=${enc(database)}`, schema && `schema=${enc(schema)}`, more].filter(Boolean).join('&');
+  return q ? `?${q}` : '';
+};
 
 export interface RunOpts {
   session?: string;
@@ -33,10 +39,12 @@ export interface RunOpts {
   confirmed?: boolean;
   confirmName?: string;
   maxRows?: number;
+  database?: string;
   schema?: string;
 }
 
 export interface RowsRequest {
+  database?: string;
   schema: string;
   table: string;
   filters?: Filter[];
@@ -57,13 +65,15 @@ export const dbApi = {
   trust: (id: string, hop: number, fingerprint: string) => post<Connection>(`/api/dbs/${enc(id)}/trust`, { hop, fingerprint }),
   password: (id: string, password: string) => post<{ ok: boolean }>(`/api/dbs/${enc(id)}/password`, { password }),
   disconnect: (id: string) => post<{ ok: boolean }>(`/api/dbs/${enc(id)}/disconnect`),
-  schema: (id: string, current = '') => get<{ schema?: Schema; kv?: KVInfo }>(`/api/dbs/${enc(id)}/schema${current ? `?current=${enc(current)}` : ''}`),
-  table: (id: string, schema: string, name: string) => get<TableInfo>(`/api/dbs/${enc(id)}/table?schema=${enc(schema)}&name=${enc(name)}`),
+  /** a database's tables (MySQL: schema names the database; PostgreSQL: a schema of database) */
+  schema: (id: string, schema = '', database = '') => get<{ schema?: Schema; kv?: KVInfo }>(`/api/dbs/${enc(id)}/schema${at(database, schema)}`),
+  databases: (id: string) => get<{ databases: DbInfo[]; main: string }>(`/api/dbs/${enc(id)}/databases`),
+  table: (id: string, schema: string, name: string, database = '') => get<TableInfo>(`/api/dbs/${enc(id)}/table${at(database, schema, `name=${enc(name)}`)}`),
   rows: (id: string, rq: RowsRequest) => post<RowsPage>(`/api/dbs/${enc(id)}/rows`, rq),
   run: (id: string, o: RunOpts) => post<{ results: Result[] }>(`/api/dbs/${enc(id)}/run`, o),
-  finish: (id: string, session: string, commit: boolean) => post<{ ok: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/finish`, { commit }),
-  cancel: (id: string, session: string) => post<{ stopped: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/cancel`),
-  apply: (id: string, body: { schema: string; table: string; changes: Change[]; preview?: boolean; confirmed?: boolean }) => post<{ sql: string[]; affected?: number[] }>(`/api/dbs/${enc(id)}/apply`, body),
+  finish: (id: string, session: string, commit: boolean, database = '') => post<{ ok: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/finish`, { commit, database }),
+  cancel: (id: string, session: string, database = '') => post<{ stopped: boolean }>(`/api/dbs/${enc(id)}/sessions/${enc(session)}/cancel${at(database)}`),
+  apply: (id: string, body: { database?: string; schema: string; table: string; changes: Change[]; preview?: boolean; confirmed?: boolean }) => post<{ sql: string[]; affected?: number[] }>(`/api/dbs/${enc(id)}/apply`, body),
   history: (id: string, limit = 100) => get<{ items: HistoryItem[] }>(`/api/dbs/${enc(id)}/history?limit=${limit}`),
   activity: (id: string, limit = 100) => get<{ items: Activity[] }>(`/api/dbs/${enc(id)}/activity?limit=${limit}`),
   keys: (id: string, q: { db: number; cursor?: number; match?: string; type?: string; count?: number }) =>
@@ -77,10 +87,10 @@ export const dbApi = {
   requests: () => get<{ items: DbRequest[] }>('/api/db-requests'),
   approve: (id: string, body: { session?: boolean; confirmName?: string }) => post<{ ok: boolean }>(`/api/db-requests/${enc(id)}/approve`, body),
   deny: (id: string, note = '') => post<{ ok: boolean }>(`/api/db-requests/${enc(id)}/deny`, { note }),
-  aiFilters: (id: string, body: { schema: string; table: string; text: string }) => post<{ filters: Filter[]; sort: Sort[]; where: string; note: string }>(`/api/dbs/${enc(id)}/ai/filters`, body),
-  aiSQL: (id: string, body: { mode: 'write' | 'explain' | 'fix' | 'optimize'; sql?: string; prompt?: string; error?: string; schema?: string }) =>
+  aiFilters: (id: string, body: { database?: string; schema: string; table: string; text: string }) => post<{ filters: Filter[]; sort: Sort[]; where: string; note: string }>(`/api/dbs/${enc(id)}/ai/filters`, body),
+  aiSQL: (id: string, body: { mode: 'write' | 'explain' | 'fix' | 'optimize'; sql?: string; prompt?: string; error?: string; database?: string; schema?: string }) =>
     post<{ sql: string; text: string }>(`/api/dbs/${enc(id)}/ai/sql`, body),
-  aiChat: (id: string, body: { message: string; history: { role: 'user' | 'assistant'; text: string }[]; table?: string; schema?: string }) =>
+  aiChat: (id: string, body: { message: string; history: { role: 'user' | 'assistant'; text: string }[]; table?: string; database?: string; schema?: string }) =>
     post<{ run: string; jobId: string }>(`/api/dbs/${enc(id)}/ai/chat`, body),
 };
 

@@ -24,6 +24,25 @@ import { bumpSchema, useQueries } from './store';
 import { putQueryText, queryText as loadText } from './tabs';
 import type { Connection, Result } from './types';
 
+const DB = (id: string) => `nb.db.qdb.${id}`;
+
+/** The database a PostgreSQL editor was last put on, as this browser keeps it. */
+function loadDb(id: string): string | undefined {
+  try {
+    return localStorage.getItem(DB(id)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepDb(id: string, d: string) {
+  try {
+    localStorage.setItem(DB(id), d);
+  } catch {
+    /* storage blocked: the choice lives in this page */
+  }
+}
+
 /** The statements of a script with their offsets (quotes, comments and $$ kept), for the one under the cursor. */
 export function statementsOf(text: string, pg: boolean): { from: number; to: number; sql: string }[] {
   const out: { from: number; to: number; sql: string }[] = [];
@@ -105,6 +124,8 @@ export interface SqlEditorProps {
   conn: Connection;
   /** the editor's own id: its session on the hub and its text in this browser */
   tabId: string;
+  /** the database it opens on (MySQL: as its schema); none: the connection's main one */
+  database?: string;
   /** a saved query this editor edits */
   queryId?: string;
   compact?: boolean;
@@ -114,13 +135,21 @@ export interface SqlEditorProps {
 
 type Busy = '' | 'run' | 'ai';
 
-export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: SqlEditorProps) {
+export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, smartOn }: SqlEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const langC = useRef(new Compartment());
   const pg = conn.driver === 'postgres';
+  // PostgreSQL: the database it runs on, as this browser keeps it for the editor
+  const [db, setDbState] = useState(() => (pg ? (loadDb(tabId) ?? database ?? '') : ''));
+  const [dbs, setDbs] = useState<string[]>([]);
   const [schemas, setSchemas] = useState<string[]>([]);
-  const [schema, setSchema] = useState('');
+  const [schema, setSchema] = useState(pg ? '' : (database ?? ''));
+  const setDb = (d: string) => {
+    setDbState(d);
+    setSchema('');
+    keepDb(tabId, d);
+  };
   const [results, setResults] = useState<Result[]>([]);
   const [tab, setTab] = useState(0);
   const [mode, setMode] = useState<'table' | 'json' | 'chart'>('table');
@@ -187,11 +216,28 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
     v.dispatch({ changes: { from: 0, insert: saved.sql } });
   }, [saved, tabId]);
 
+  // PostgreSQL: the databases it may run on
+  useEffect(() => {
+    if (!pg) return;
+    let live = true;
+    dbApi
+      .databases(conn.id)
+      .then((r) => {
+        if (!live) return;
+        setDbs(r.databases.filter((d) => !d.missing).map((d) => d.name));
+        setDbState((cur) => cur || r.main);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [conn.id, pg]);
+
   // completion from the schema: tables, then their columns with their types (the first 40 tables)
   useEffect(() => {
     let live = true;
     void dbApi
-      .schema(conn.id, schema)
+      .schema(conn.id, schema, db)
       .then(async (r) => {
         if (!live || !r.schema) return;
         const sc = r.schema;
@@ -208,7 +254,7 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
           await Promise.all(
             names.slice(i, i + 6).map((n) =>
               dbApi
-                .table(conn.id, sc.current, n)
+                .table(conn.id, sc.current, n, db)
                 .then((t) => {
                   ns[n] = t.columns.map((c) => ({ label: c.name, type: 'property', detail: c.values?.length ? `enum(${c.values.map((x) => `'${x}'`).join(',')})` : `${c.type}${c.nullable ? ' · null' : ''}` }));
                 })
@@ -223,7 +269,7 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
     return () => {
       live = false;
     };
-  }, [conn.id, schema, pg]);
+  }, [conn.id, schema, db, pg]);
 
   const statementAtCursor = (): string => {
     const v = view.current;
@@ -242,7 +288,7 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
       // a manual transaction begins with the first statement, and stays open until Commit
       const text = txMode === 'manual' && !txOpen ? `BEGIN;\n${sql}` : sql;
       try {
-        const r = await run((a) => dbApi.run(conn.id, { session: tabId, sql: text, schema, confirmed: a.confirmed, confirmName: a.confirmName }));
+        const r = await run((a) => dbApi.run(conn.id, { session: tabId, sql: text, ...(db ? { database: db } : {}), schema, confirmed: a.confirmed, confirmName: a.confirmName }));
         if (!r) return;
         const res = txMode === 'manual' && !txOpen ? r.results.slice(1) : r.results;
         setResults(res);
@@ -261,14 +307,14 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
         setBusy('');
       }
     },
-    [conn.id, tabId, schema, run, txMode, txOpen],
+    [conn.id, tabId, db, schema, run, txMode, txOpen],
   );
 
   runRef.current = (all: boolean) => void execute(all ? (view.current?.state.sliceDoc() ?? '') : statementAtCursor());
 
   const finish = async (commit: boolean) => {
     try {
-      await dbApi.finish(conn.id, tabId, commit);
+      await dbApi.finish(conn.id, tabId, commit, db);
       setTxOpen(false);
       toast.success(commit ? 'Committed' : 'Rolled back');
       setResults((rs) => rs.map((r) => (r.pending ? { ...r, pending: false, notice: commit ? 'committed' : 'rolled back' } : r)));
@@ -278,14 +324,14 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
     }
   };
 
-  const stop = () => void dbApi.cancel(conn.id, tabId).catch(() => undefined);
+  const stop = () => void dbApi.cancel(conn.id, tabId, db).catch(() => undefined);
 
   const ai = async (m: 'write' | 'explain' | 'fix' | 'optimize') => {
     const cur = statementAtCursor();
     setAiOpen(false);
     setBusy('ai');
     try {
-      const r = await dbApi.aiSQL(conn.id, { mode: m, sql: m === 'fix' ? (lastErr?.sql ?? cur) : cur, prompt: m === 'write' ? aiPrompt : '', error: lastErr?.error ?? '', schema });
+      const r = await dbApi.aiSQL(conn.id, { mode: m, sql: m === 'fix' ? (lastErr?.sql ?? cur) : cur, prompt: m === 'write' ? aiPrompt : '', error: lastErr?.error ?? '', database: db, schema });
       if (m === 'write') {
         const v = view.current;
         if (v) {
@@ -334,7 +380,7 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
     setExportOpen(false);
     if (!cur) return;
     try {
-      await downloadExport(conn.id, { sql: cur.sql, schema, format }, `result.${format}`);
+      await downloadExport(conn.id, { sql: cur.sql, database: db, schema, format }, `result.${format}`);
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -413,6 +459,14 @@ export function SqlEditor({ conn, tabId, queryId, compact, onSmart, smartOn }: S
                 <DriverMark driver={conn.driver} />
                 <b>{conn.name}</b>
                 <EnvTag env={conn.env} />
+                {pg && dbs.length > 1 && (
+                  <select value={db} onChange={(e) => setDb(e.target.value)} aria-label="Database" disabled={txOpen} title={txOpen ? 'Commit or Roll back first' : undefined}>
+                    {!dbs.includes(db) && <option>{db}</option>}
+                    {dbs.map((d) => (
+                      <option key={d}>{d}</option>
+                    ))}
+                  </select>
+                )}
                 {schemas.length > 1 && (
                   <select value={schema} onChange={(e) => setSchema(e.target.value)} aria-label={pg ? 'Schema' : 'Database'}>
                     {schemas.map((s) => (

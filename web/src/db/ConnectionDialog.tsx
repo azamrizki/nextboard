@@ -26,6 +26,7 @@ import {
   type AgentAccess,
   type Candidate,
   type Connection,
+  type DatabaseSel,
   type Driver,
   type Env,
   type Hop,
@@ -440,6 +441,111 @@ function Field({ label, children, hint, group }: { label: string; children: Reac
   );
 }
 
+/** Which databases of the server a connection shows (an older one without them: as it showed). */
+export function selOf(c: Connection): DatabaseSel {
+  if (c.databases?.mode) return c.databases;
+  if (c.driver === 'postgres') return { mode: 'only', list: [c.database || 'postgres'] };
+  return c.database ? { mode: 'only', list: [c.database] } : { mode: 'all', showSystem: true };
+}
+
+/**
+ * The Databases of the Main page (db-multi-database 2): all of the server's, or only those
+ * checked from its list (Test connection fetches it; a name can be typed too); the main one.
+ */
+function DatabasesField({ c, set, test, testing, onTest }: { c: Connection; set: (p: Partial<Connection>) => void; test: TestResult | null; testing: boolean; onTest: () => void }) {
+  const pg = c.driver === 'postgres';
+  const sel = selOf(c);
+  const list = sel.list ?? [];
+  const [q, setQ] = useState('');
+  const [typed, setTyped] = useState('');
+  const server = test?.ok ? (test.databases ?? []) : [];
+  const names = [...server.map((d) => d.name), ...list.filter((n) => !server.some((d) => d.name === n))];
+  const setSel = (p: Partial<DatabaseSel>) => {
+    const next = { ...sel, ...p };
+    const patch: Partial<Connection> = { databases: next };
+    // the main database is one of those shown
+    if (next.mode === 'only' && next.list?.length && c.database && !next.list.includes(c.database)) patch.database = next.list[0];
+    set(patch);
+  };
+  const toggle = (n: string, on: boolean) => setSel({ list: on ? [...list, n] : list.filter((x) => x !== n) });
+  const add = () => {
+    const n = typed.trim();
+    if (n && !list.includes(n)) toggle(n, true);
+    setTyped('');
+  };
+  const shown = names.filter((n) => !q || n.toLowerCase().includes(q.toLowerCase()));
+  const mainOptions = sel.mode === 'only' ? list : server.filter((d) => !d.system || sel.showSystem).map((d) => d.name);
+  return (
+    <>
+      <Field label="Databases" group>
+        <span className="db-radios">
+          <label>
+            <input type="radio" name="db-mode" checked={sel.mode === 'all'} onChange={() => setSel({ mode: 'all' })} /> All of the server
+          </label>
+          <label>
+            <input type="radio" name="db-mode" checked={sel.mode === 'only'} onChange={() => setSel({ mode: 'only', list: list.length ? list : c.database ? [c.database] : [] })} /> Only these
+          </label>
+        </span>
+      </Field>
+      {sel.mode === 'all' && !pg && (
+        <Field label="">
+          <Check on={!sel.showSystem} set={(v) => setSel({ showSystem: !v })}>
+            Hide system databases <span className="text-3 fs-xs">information_schema, mysql, performance_schema, sys</span>
+          </Check>
+        </Field>
+      )}
+      {sel.mode === 'only' && (
+        <Field label="">
+          <div className="db-dblist" role="group" aria-label="Databases to show">
+            <div className="db-dblist-h">
+              <input className="control db-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" aria-label="Filter databases" />
+              <Button size="sm" icon="refresh" loading={testing} onClick={onTest} title="Connects and lists the server's databases">
+                Fetch from the server
+              </Button>
+            </div>
+            {names.length === 0 && <div className="db-dblist-empty text-3 fs-sm">Fetch the server’s databases, or type a name below.</div>}
+            {shown.map((n) => {
+              const d = server.find((x) => x.name === n);
+              const meta = d ? [d.tables >= 0 ? `${d.tables} tables` : '', d.bytes >= 0 ? sizeText(d.bytes) : ''].filter(Boolean).join(' · ') : server.length ? 'not found' : '';
+              return (
+                <label key={n} className={`db-dblist-row ${d?.system ? 'is-system' : ''}`}>
+                  <input type="checkbox" checked={list.includes(n)} onChange={(e) => toggle(n, e.target.checked)} />
+                  <Icon name="database" />
+                  <span className="truncate mono">{n}</span>
+                  {c.database === n && <span className="db-main-tag">main</span>}
+                  {d?.system && <span className="db-main-tag">system</span>}
+                  <span className="db-dblist-meta">{meta}</span>
+                </label>
+              );
+            })}
+            <div className="db-dblist-add">
+              <input className="control db-input mono" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} placeholder="another database by name" aria-label="Add a database by name" />
+              <Button size="sm" icon="plus" disabled={!typed.trim()} onClick={add}>
+                Add
+              </Button>
+            </div>
+          </div>
+          <span className="db-hint">{list.length} chosen{test && !test.ok ? ' · the server could not be reached: see Test connection' : ''}</span>
+        </Field>
+      )}
+      <Field label="Main database" hint={`Open first, and used by a new SQL editor and by agents when they name none.${pg ? ' postgres when empty.' : ''}${pg ? ' Each PostgreSQL database opened gets its own connection, over the same way in.' : ''}`}>
+        <input className="control db-input mono" list="db-main-options" value={c.database ?? ''} onChange={(e) => set({ database: e.target.value })} placeholder={sel.mode === 'only' ? (list[0] ?? '') : pg ? 'postgres' : 'none'} />
+        <datalist id="db-main-options">
+          {mainOptions.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+      </Field>
+    </>
+  );
+}
+
+function sizeText(n: number): string {
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n < 1024 ** 3) return `${Math.round(n / 1024 ** 2)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+}
+
 function Check({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: ReactNode }) {
   return (
     <label className="db-check">
@@ -547,13 +653,13 @@ function SelectPage({ projectId, driver, onPick, onCandidate, onNext }: { projec
 }
 
 function PageBody({ page, f, setF, projectId, test, testing, onTest }: { page: Page; f: Form; setF: (f: Form) => void; projectId: string; test: TestResult | null; testing: boolean; onTest: () => void }) {
-  if (page === 'main') return <MainPage f={f} setF={setF} />;
+  if (page === 'main') return <MainPage f={f} setF={setF} test={test} testing={testing} onTest={onTest} />;
   if (page === 'ssh') return <SSHPage f={f} setF={setF} projectId={projectId} test={test} testing={testing} onTest={onTest} />;
   if (page === 'ssl') return <SSLPage f={f} setF={setF} />;
   return <PropsPage f={f} setF={setF} />;
 }
 
-function MainPage({ f, setF }: { f: Form; setF: (f: Form) => void }) {
+function MainPage({ f, setF, test, testing, onTest }: { f: Form; setF: (f: Form) => void; test: TestResult | null; testing: boolean; onTest: () => void }) {
   const c = f.c;
   const set = (patch: Partial<Connection>) => setF({ ...f, c: { ...c, ...patch } });
   const kv = isKV(c.driver);
@@ -607,18 +713,7 @@ function MainPage({ f, setF }: { f: Form; setF: (f: Form) => void }) {
                 <input className="control db-input mono" inputMode="numeric" value={c.redisDb ?? 0} onChange={(e) => set({ redisDb: Number(e.target.value) || 0 })} />
               </Field>
             ) : (
-              <>
-                <Field label="Database" hint={c.driver === 'postgres' ? 'postgres when empty' : 'empty: every database'}>
-                  <input className="control db-input mono" value={c.database ?? ''} onChange={(e) => set({ database: e.target.value })} />
-                </Field>
-                {c.driver !== 'postgres' && (
-                  <Field label="">
-                    <Check on={!!c.showAll} set={(v) => set({ showAll: v })}>
-                      Show all databases
-                    </Check>
-                  </Field>
-                )}
-              </>
+              <DatabasesField c={c} set={set} test={test} testing={testing} onTest={onTest} />
             )}
             <Field label="URL">
               <input className="control db-input mono text-3" value={url} readOnly aria-label="The URL it makes" />

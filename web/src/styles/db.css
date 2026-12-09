@@ -534,6 +534,103 @@
   border-top: 1px solid var(--db-hair);
   margin-top: 6px;
 }
+/* a connection's tree, under its card (db-multi-database 1): databases, schemas, tables */
+.db-conn-item > .db-tree {
+  padding: 0 0 6px;
+  border-top: 0;
+  margin-top: 2px;
+}
+.db-conn-item > .db-tree .db-filter-in {
+  margin-left: 26px;
+}
+.db-tree .db-it,
+.db-tree .db-sec-h[style],
+.db-tree .db-side-msg[style] {
+  padding-left: calc(8px + var(--d, 1) * 14px);
+}
+.db-node-row {
+  position: relative;
+}
+.db-node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px 4px calc(8px + var(--d, 1) * 14px - 14px);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.db-node:hover {
+  background: var(--db-hover);
+}
+.db-node svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
+}
+.db-node .db-node-chev {
+  width: 12px;
+  height: 12px;
+}
+.db-node .db-node-db {
+  color: var(--db-info);
+}
+.db-node .db-node-schema {
+  color: var(--db-violet);
+}
+.db-node-row.is-dim .db-node,
+.db-node.is-dim {
+  color: var(--text-3);
+}
+.db-node-row.is-dim .db-node-db {
+  color: var(--text-3);
+}
+.db-main-tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--db-sel-ring);
+  border-radius: 6px;
+  background: var(--db-sel);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.db-node-menu {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.db-node-row:hover .db-node-menu,
+.db-node-menu:focus-within {
+  opacity: 1;
+}
+.db-node-row:hover .db-node .db-it-n {
+  visibility: hidden;
+}
+@media (hover: none) {
+  .db-node-menu {
+    opacity: 1;
+  }
+}
+.db-side.is-phone .db-conn-item > .db-tree {
+  padding-top: 4px;
+}
+.db-side.is-phone .db-node,
+.db-side.is-phone .db-tree .db-it {
+  min-height: 38px;
+  font-size: 14px;
+}
 .db-filter-in,
 .db-side-select {
   display: flex;
