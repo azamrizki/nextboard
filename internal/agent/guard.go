@@ -72,10 +72,13 @@ func CodexRules(patterns []string) string {
 }
 
 // WriteCodexRules puts the rules in a Codex config folder, which all its consoles share;
-// no rules, no file.
-func WriteCodexRules(codexHome string, patterns []string) error {
+// no rules, no file. noSudo adds the rules that refuse sudo in its shell.
+func WriteCodexRules(codexHome string, patterns []string, noSudo bool) error {
 	file := filepath.Join(codexHome, "rules", codexRulesFile)
 	rules := CodexRules(patterns)
+	if noSudo {
+		rules += codexSudoRules()
+	}
 	if rules == "" {
 		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
 			return err
@@ -89,9 +92,10 @@ func WriteCodexRules(codexHome string, patterns []string) error {
 }
 
 // nextcodeGuard is NB_NEXTCODE_GUARD: what NextCode's own agent enforces itself, the commands
-// that ask the owner first and the project's sandbox. "" when there is neither.
-func nextcodeGuard(blocked []string, sb *Sandbox) string {
-	if len(blocked) == 0 && sb == nil {
+// that ask the owner first, the project's sandbox and whether sudo is refused. "" when there is
+// none of them.
+func nextcodeGuard(blocked []string, sb *Sandbox, noSudo bool) string {
+	if len(blocked) == 0 && sb == nil && !noSudo {
 		return ""
 	}
 	type sandbox struct {
@@ -101,7 +105,8 @@ func nextcodeGuard(blocked []string, sb *Sandbox) string {
 	g := struct {
 		Blocked []string `json:"blocked"`
 		Sandbox *sandbox `json:"sandbox,omitempty"`
-	}{Blocked: append([]string{}, blocked...)}
+		NoSudo  bool     `json:"noSudo,omitempty"`
+	}{Blocked: append([]string{}, blocked...), NoSudo: noSudo}
 	if sb != nil {
 		g.Sandbox = &sandbox{Network: sb.Network, Write: append([]string{}, sb.Write...)}
 	}
@@ -172,4 +177,99 @@ func blockedMatch(pattern, command string) bool {
 		rest = rest[i+len(piece):]
 	}
 	return true
+}
+
+// ---- sudo in an agent's own shell (docs/API-vault.md, "sudo_run") ----
+//
+// The owner keeps the sudo password in the vault and an agent runs a root command through the
+// hub's sudo_run, which the owner approves and the hub logs. sudo in the agent's own shell is
+// refused, so that no root command goes around that and no password prompt hangs a console.
+// Like the blocked commands this is a guard and no sandbox: a script the agent writes can still
+// call sudo.
+
+// SudoRefused is what an agent reads when its shell would run sudo.
+const SudoRefused = "Use the sudo_run tool: sudo here is refused so every root command is approved and logged."
+
+var (
+	// sudoPrograms run a command as another user.
+	sudoPrograms = []string{"sudo", "sudoedit", "doas", "pkexec", "su"}
+	// sudoWrappers run the words after them as a command; shell keywords start one as well.
+	sudoWrappers = []string{"env", "command", "builtin", "exec", "nohup", "time", "nice", "ionice", "timeout", "stdbuf",
+		"xargs", "setsid", "noglob", "then", "do", "else", "elif", "if", "while", "until", "!"}
+	sudoArg = regexp.MustCompile(`^(-.*|[0-9.]+[smhd]?)$`)
+)
+
+// SudoInvoked reports whether a shell command runs sudo (or doas, pkexec, su) as a command, in
+// any part of a compound command, behind env, xargs and the like, or in sh -c. A word sudo
+// elsewhere, as in grep sudo file, is not. It splits without reading quotes, so a quoted
+// "a; sudo b" counts too, which errs on the side of refusing.
+func SudoInvoked(command string) bool {
+	return sudoIn(command, 0)
+}
+
+func sudoIn(command string, depth int) bool {
+	for _, raw := range commandSeparators.Split(command, -1) {
+		words := strings.Fields(raw)
+		wrapped := false
+	strip:
+		for len(words) > 0 {
+			w := words[0]
+			switch {
+			case commandEnvPrefix.MatchString(w):
+			case slices.Contains(sudoWrappers, w):
+				wrapped = true
+			case wrapped && sudoArg.MatchString(w): // timeout 30, nice -n 5, xargs -0
+			default:
+				break strip
+			}
+			words = words[1:]
+		}
+		if len(words) == 0 {
+			continue
+		}
+		name := strings.Trim(words[0], `"'\`)
+		if i := strings.LastIndexByte(name, '/'); i >= 0 {
+			name = name[i+1:]
+		}
+		if slices.Contains(sudoPrograms, name) {
+			return true
+		}
+		if m := commandShellC.FindStringSubmatch(strings.Join(words, " ")); m != nil && depth < 3 && sudoIn(strings.Trim(m[1], `"'`), depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClaudeSudoDenyRules are permission rules that refuse sudo in Claude Code's Bash. Claude Code
+// applies a deny rule to every part of a compound command, past leading assignments and the
+// wrappers it strips (timeout, nice, nohup, …); env and xargs it does not strip.
+func ClaudeSudoDenyRules() []string {
+	var out []string
+	for _, p := range sudoPrograms {
+		out = append(out, "Bash("+p+" *)")
+	}
+	for _, p := range sudoPrograms {
+		out = append(out, "Bash(env *"+p+" *)", "Bash(xargs *"+p+" *)")
+	}
+	return out
+}
+
+// OpenCodeSudo are the entries of OpenCode's bash permission that refuse sudo.
+func OpenCodeSudo() map[string]string {
+	out := map[string]string{}
+	for _, p := range sudoPrograms {
+		out[p] = "deny"
+		out[p+" *"] = "deny"
+	}
+	return out
+}
+
+// codexSudoRules refuse sudo in Codex's shell, which matches each command of a script.
+func codexSudoRules() string {
+	var b strings.Builder
+	for _, p := range sudoPrograms {
+		fmt.Fprintf(&b, "prefix_rule(pattern = [%s], decision = \"forbidden\", justification = %s)\n", tomlString(p), tomlString(SudoRefused))
+	}
+	return b.String()
 }

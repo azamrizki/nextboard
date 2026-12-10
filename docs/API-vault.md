@@ -208,10 +208,11 @@ hub      output with values replaced by ••••     →  agent
 
 ### Marking an item
 
-- In the item form: **Agents may ask to use it**, then choose the projects. This choice is stored in the item's blob (`"agents": {"projects": […]}`), so the hub cannot change it.
+- In the item form: **Agents may ask to use it**, then choose the projects. This choice is stored in the item's blob (`"agents": {"projects": […], "sudo"?: {…}}`, `sudo` below in [sudo_run](#sudo_run)), so the hub cannot change it.
 - The browser also writes a **catalog** to `vault.json`: the item's name, type, projects and the names of its values, without the values. Unmarked items stay invisible, names included.
 - Values that can be given: login → `username`, `password`; note → `note`; SSH key → `privateKey`, `publicKey`; every type → custom fields by their name. The built-in fields of cards and identities cannot, nor can the TOTP key.
 - The catalog is only a hint for agents. At every unlock, the browser reconciles it with the blobs, and entries the blobs do not back are deleted.
+- A login's catalog entry may carry `sudo` too: the machines and the approval mode, never the password ([sudo_run](#sudo_run)).
 
 ### Agent tools
 
@@ -244,19 +245,26 @@ Consoles in a project that has marked items get three hub tools. A project witho
 
 ### Censoring
 
-Before reaching the agent, stdout and stderr get `••••` in every place that holds:
+Before reaching the agent, stdout and stderr get a mark, `••••[vault:<item name>]`, in every place that holds:
 
 - the value, also without a trailing newline;
 - each line ≥ 8 characters of a multi-line value;
 - its base64 forms (four variants), hex (lowercase and uppercase), URL-encoded (query and path), and JSON string contents.
 
-Output is kept up to 1 MB per stream. When it is cut off, the start of a value left at the end is dropped too. After that the output is cut to 30 000 characters, like the hub's `bash` tool.
+How many times a value was hidden is the request's `masked`, in the log too (the output itself never is). Output is kept up to 1 MB per stream. When it is cut off, the start of a value left at the end is dropped too. After that the output is cut to 30 000 characters, like the hub's `bash` tool.
 
 ### What is stored
 
 - Requests exist only in memory: they are lost when the hub restarts, and the agent is asked to repeat. Values are in the hub's memory only for the duration of one run.
-- `<data>/credential-log.jsonl` (0600, rotated to `.1` at 1 MB): who, when, command, item, value names, env, result, exit code, duration, and who approved. No values and no output.
-- Event `credentialRequest` `{id, state}`, without contents.
+- `<data>/credential-log.jsonl` (0600, rotated to `.1` at 1 MB): one line per request when it ends (done, denied, expired, failed), the request as `GET /api/vault/requests` gives it. No values and no output. Its fields:
+  - `kind`: `credential` (`credential_run`) or `sudo` (`sudo_run`); missing in lines written before sudo_run: `credential`;
+  - `id`, `state`, `createdAt`, `finishedAt`, `exitCode`, `durationMs`, `note` (the owner's when denied; `wrong sudo password`, `user may not use sudo`);
+  - who: `agentId`, `agent` (its name), `handle`, `console` (the console's name), `sessionId`, `projectId`, `workspaceId`;
+  - where: `machineId`, `machine`, `target` (`user@host` of a server), `cwd`;
+  - what: `command`, `why`, `uses` (item id and name, value name, env), `user` (sudo: who it ran as), `timeoutMs`;
+  - how it was let through: `by` (`admin`, `device <id>`, or `grant`), `approved` (`once`, `session`, `always`: the owner, and the grant that gave; `grant`: a grant let it run without asking), `grant` (that grant's id), `outside` (a grant would have applied but the command matched none of its patterns);
+  - `masked`: how many times a value showed up in the output and was hidden.
+- Events `credentialRequest` `{id, state}` and `sudoGrant` `{}` (a grant came, was used or went), without contents.
 
 ### API
 
@@ -265,11 +273,14 @@ All through the ordinary login. Deleting an item deletes its entry, and a vault 
 | Route | Contents |
 |---|---|
 | `GET /api/vault/agents` | The catalog |
-| `PUT /api/vault/agents/{id}` | `{name, type, projects, values}`; empty `projects` deletes it. The item must exist (404), the projects must exist (400) |
+| `PUT /api/vault/agents/{id}` | `{name, type, projects, values, sudo?}`; empty `projects` deletes it. The item must exist (404), the projects must exist (400 `project_not_found`), and so must `sudo`'s machines (400 `machine_not_found`) |
 | `GET /api/vault/requests` | Requests that are waiting, running, or finished < 15 minutes ago |
-| `POST /api/vault/requests/{id}/approve` | `{values}`, in the order of `uses`. 409 `request_decided`, 404 `request_not_found` |
+| `POST /api/vault/requests/{id}/approve` | `{values, grant?: {scope}}`, values in the order of `uses`; `scope` `once` (the default), or for a sudo request `session` or `always`, as far as the item's `sudo.approval` allows (400 otherwise). 409 `request_decided`, 404 `request_not_found` |
 | `POST /api/vault/requests/{id}/deny` | `{note?}` ≤ 300 characters, read out to the agent |
 | `GET /api/vault/agent-log?limit=` | The log, newest first, ≤ 500 |
+| `GET /api/vault/grants` | The sudo grants in force, oldest first: `{items: [{id, scope, item, itemName, agentId, agent, projectId, machineId, machine, user, sessionId?, handle?, console?, patterns?, uses, by, request, createdAt, expiresAt?, lastUsedAt?}]}`. Never the password |
+| `DELETE /api/vault/grants/{id}` | Revoke one, at once; 404 `grant_not_found` |
+| `DELETE /api/vault/grants?scope=session\|always` | Revoke all of that scope, or all without it. Lock all (the lock button) sends `scope=session` |
 
 ### Limits
 
@@ -280,6 +291,50 @@ All through the ordinary login. Deleting an item deletes its entry, and a vault 
 - Censoring does not recognize a value whose form was changed: reversed, cut or encrypted.
 - Values travel over the network from the browser to the hub. On plain HTTP, anyone who can read the traffic can see them.
 - The names of marked items are visible to that project's agents, and to anyone who reads `<data>`.
+
+### sudo_run
+
+Agents run a command as root with the sudo password kept in the vault, and never see it. It is a credential request of `kind: "sudo"`: everything above holds (the waiting, the dialog, the log, the censoring), with what follows.
+
+```
+agent    sudo_run{command, why, user?, timeout_ms?}          →  hub: request "waiting", or a grant lets it run at once
+browser  open the login, check its blob's sudo, send password →  hub: sudo on the console's machine
+hub      output with the password marked                    →  agent
+```
+
+**The item.** A login with a password, shared with the project, gets **Use as sudo password on** in its form: the machines (This PC, servers), with the account on each whose password it is (informational, its login user when empty); the **Approval** mode; and, for a mode other than ask, **Skip asking only for**: command patterns. In the blob: `"agents": {"projects": […], "sudo": {"machines": [{"id", "user"}], "approval": "ask"|"session"|"always", "patterns"?: […]}}`. The catalog entry gets the same `sudo` (≤ 32 machines, ≤ 32 patterns of ≤ 200 characters; a machine id, a user name `[A-Za-z_][A-Za-z0-9_.-]{0,31}`; only a login whose values include `password`; 400 otherwise).
+
+**The tool.** A console gets `sudo_run` when an item gives the sudo password of the console's machine (its server for a `remoteTools` console) to agents of its project, NextCode's consoles too (with `credential_result`, to wait). Claude Code, OpenCode and NextCode do not ask permission for it. `user` is who the command runs as, `root` by default. Refused before reaching the owner: no `why`, a command > 4000 bytes, a user name that is not one, and commands on the block list. With several sudo items for a machine, the one whose `user` is the machine's login user is used, else the first by name.
+
+**The call.** The hub builds it, in the console's folder, on its machine (SSH for a server):
+
+```sh
+cd <folder> || exit 126; exec sudo -S -k -p '' -u <user> -- /bin/sh -c 'exec </dev/null; eval "$1"' nb '<command>'
+```
+
+and writes the password and a newline to its standard input, then closes it. `-k` makes sudo read the password every time, even with a cached login; `exec </dev/null` gives the command no input, so it cannot read what sudo left (as with a `NOPASSWD` rule). The password is never in an argument, the environment or a file. A password of more than one line is refused (400). When sudo does not take it ("Sorry, try again", "incorrect password attempt") the agent is told the command did not run, the request ends `failed` with `note: "wrong sudo password"`, and the grants of that item on that machine go (a wrong password kept would only count failed attempts against the account). A user not in the sudoers file: `note: "user may not use sudo"`.
+
+**Approval.** The dialog says `<agent> asks to run a command as root`, with the agent and its console, the project, the machine and `user@host`, the folder, why, the exact command tagged `runs as root`, and `item → password → sudo on <machine>`. Its main button is **Allow once**; its menu adds **Allow for this console session** (when the item's approval is `session` or `always`) and **Always for `<agent>` · `<project>` on `<machine>`** (when it is `always`). The browser checks this against the blob, the hub against the catalog. A request with `outside: true` says a grant applies but the command matches none of its patterns.
+
+**Grants** live in the hub's memory only, with the password, and never on disk:
+- `session`: that console's commands on that machine, as that user, until the console is deleted or its agent exits, 8 hours at most, or Lock all;
+- `always`: that agent (`agentId`) of that project on that machine, as that user, until the hub restarts (Lock all keeps it);
+- revoked in Agent activity (`DELETE /api/vault/grants/{id}`), and all of them on a vault reset;
+- with `patterns`, a command runs without asking only when it matches one whole: `*` stands for any text, and a command with any of ``; & | $ ` < > ( ) { } \ ' "`` or a line break never matches, so `apt-get install *` does not let `apt-get install x; rm -rf /` through. Any other command asks.
+
+A command a grant let run is logged with `approved: "grant"`, `by: "grant"` and the grant's id; the grant counts its `uses`.
+
+**sudo in an agent's own shell is refused** (owner's decision), in every console of a project, so that every root command goes through sudo_run, approved and logged, and no password prompt hangs a console. A command counts when it runs `sudo`, `sudoedit`, `doas`, `pkexec` or `su` in any part of a compound command (`;`, `&&`, `||`, `|`, `&`, a new line, `$( )`, backticks, `if`/`for` bodies), after variable assignments and wrappers (`env`, `xargs`, `timeout`, `nice`, `nohup`, `exec`, …), or in `sh -c '…'`; `grep sudo file` does not (`agent.SudoInvoked`). How:
+- the hub's `bash` tool (servers) and NextCode's own engine (`NB_NEXTCODE_GUARD` `"noSudo": true`, in every mode) answer *"Use the sudo_run tool: sudo here is refused so every root command is approved and logged."*;
+- Claude Code (also NextCode on it) gets `permissions.deny` rules `Bash(sudo *)`, `Bash(env *sudo *)`, `Bash(xargs *sudo *)` and the like for each program;
+- OpenCode `"sudo *": "deny"` and the like in its `bash` permission;
+- Codex `prefix_rule(…, decision = "forbidden")` for each program in its rules file, in config folders the hub made (all their consoles share it), NextCode's Codex engine too.
+
+These match what the agent writes, not a script it runs, as the block list does: a guard, not a sandbox.
+
+**Agent activity** (the vault's menu): the grants in force, each with **Revoke**, and the log (`kind`, agent, project, machine, command, how it was approved, result, `masked`), filtered by kind (all, sudo, credentials, masked only), machine and project; a row opens its details.
+
+**Limits.** The command runs as root, which can do anything on that machine, including printing the password in a form the censor does not know. What this keeps is that the password never comes to the agent, its chat or its transcript by accident, and that every root command is one the owner approved or allowed with a grant, in the log. The patterns are the fence of a grant.
 
 Filling browser forms for agents is not built. Agents cannot control a browser tile, so filling for them would be no different from the key button that already exists.
 
@@ -300,7 +355,7 @@ Export: Bitwarden's JSON format without encryption, after the master password is
 - **While the vault is unlocked,** its contents are in the tab's memory, and on plain HTTP the key can also be read from there. XSS in the hub's app, even with a strict CSP, or a browser extension can read them.
 - **The hub can return an old version.** Old blobs stay cryptographically valid, so a malicious hub can hide the latest changes. The same as Bitwarden.
 - **Metadata the hub sees:** the number of records, blob sizes in steps of 512 bytes, and change times. For items marked for agents, also the name, type, projects and value names.
-- **Agents using a credential** protects against accidents, not against an agent that deliberately steals (see its limits above).
+- **Agents using a credential** protects against accidents, not against an agent that deliberately steals (see its limits above). A sudo grant keeps the password in the hub's memory while it lasts.
 
 ## Not yet built
 

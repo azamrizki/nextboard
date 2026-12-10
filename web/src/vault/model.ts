@@ -20,6 +20,20 @@ export interface PasswordUse {
 /** Which projects' agents may ask to use an item (agents.ts). Inside the blob, so the hub cannot change it. */
 export interface AgentShare {
   projects: string[];
+  /** A login's password is the sudo password on these machines: agents use it through sudo_run. */
+  sudo?: SudoShare;
+}
+
+export const SUDO_APPROVALS = ['ask', 'session', 'always'] as const;
+export type SudoApproval = (typeof SUDO_APPROVALS)[number];
+
+export interface SudoShare {
+  /** The machine, and the account on it whose password this is ('' = its login user). */
+  machines: { id: string; user: string }[];
+  /** What the owner may allow when approving: each command, a console's session, or always (while the hub runs). */
+  approval: SudoApproval;
+  /** With a session or always grant, only commands matching one of these run without asking. */
+  patterns?: string[];
 }
 
 /** A passkey of a site (passkeys.ts). `secret` signs in this browser and nowhere else. */
@@ -205,7 +219,23 @@ function readPasskeys(v: unknown): StoredPasskey[] | undefined {
 function readShare(v: unknown): AgentShare | undefined {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
   if (!o || !Array.isArray(o.projects)) return undefined;
-  return { projects: [...new Set(o.projects.filter((p): p is string => typeof p === 'string' && p !== ''))] };
+  const share: AgentShare = { projects: [...new Set(o.projects.filter((p): p is string => typeof p === 'string' && p !== ''))] };
+  const sudo = readSudo(o.sudo);
+  if (sudo) share.sudo = sudo;
+  return share;
+}
+
+function readSudo(v: unknown): SudoShare | undefined {
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  if (!o || !Array.isArray(o.machines)) return undefined;
+  const machines: SudoShare['machines'] = [];
+  for (const raw of o.machines) {
+    const m = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    if (str(m.id) && !machines.some((x) => x.id === m.id)) machines.push({ id: str(m.id), user: str(m.user) });
+  }
+  const approval = (SUDO_APPROVALS as readonly unknown[]).includes(o.approval) ? (o.approval as SudoApproval) : 'ask';
+  const patterns = Array.isArray(o.patterns) ? [...new Set(o.patterns.filter((p): p is string => typeof p === 'string' && p.trim() !== '').map((p) => p.trim()))] : [];
+  return { machines, approval, ...(patterns.length ? { patterns } : {}) };
 }
 
 /** Second line of a list row: never anything secret. */

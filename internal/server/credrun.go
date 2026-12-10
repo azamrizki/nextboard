@@ -78,19 +78,26 @@ type credUse struct {
 
 // credRequest is one command waiting for the owner, running, or done. It never holds a value.
 type credRequest struct {
-	ID          string     `json:"id"`
+	ID string `json:"id"`
+	// Kind: credential (credential_run) or sudo (sudo_run, sudorun.go); "" in older log lines is
+	// credential.
+	Kind        string     `json:"kind"`
 	State       string     `json:"state"` // waiting | running | done | denied | expired | failed
 	SessionID   string     `json:"sessionId"`
 	Handle      string     `json:"handle"`
+	AgentID     string     `json:"agentId"`
 	Agent       string     `json:"agent"`
+	Console     string     `json:"console,omitempty"`
 	ProjectID   string     `json:"projectId"`
 	WorkspaceID string     `json:"workspaceId"`
 	MachineID   string     `json:"machineId"`
 	Machine     string     `json:"machine"`
+	Target      string     `json:"target,omitempty"` // user@host of a server
 	Cwd         string     `json:"cwd"`
 	Command     string     `json:"command"`
 	Why         string     `json:"why"`
 	Uses        []credUse  `json:"uses"`
+	User        string     `json:"user,omitempty"` // sudo: who the command runs as
 	TimeoutMs   int64      `json:"timeoutMs"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	ExpiresAt   time.Time  `json:"expiresAt"`
@@ -99,6 +106,14 @@ type credRequest struct {
 	DurationMs  int64      `json:"durationMs,omitempty"`
 	Note        string     `json:"note,omitempty"`
 	By          string     `json:"by,omitempty"`
+	// Approved: once, session or always (the owner, and the grant that gave), or grant (a grant
+	// let it run without asking); Grant is that grant's id.
+	Approved string `json:"approved,omitempty"`
+	Grant    string `json:"grant,omitempty"`
+	// Outside: a grant would have let it run, but the command matches none of its patterns.
+	Outside bool `json:"outside,omitempty"`
+	// Masked: how many times the output had a value, hidden before the agent read it.
+	Masked int `json:"masked,omitempty"`
 
 	result  string // what the agent reads, values hidden
 	isError bool
@@ -122,10 +137,12 @@ type credRequests struct {
 	expiry time.Duration
 	keep   time.Duration
 	logMu  sync.Mutex
+	// grants: what sudo_run may do without asking (sudorun.go), in memory only
+	grants map[string]*sudoGrant
 }
 
 func newCredRequests() *credRequests {
-	return &credRequests{m: map[string]*credRequest{}, wait: credWait, expiry: credExpiry, keep: credKeep}
+	return &credRequests{m: map[string]*credRequest{}, wait: credWait, expiry: credExpiry, keep: credKeep, grants: map[string]*sudoGrant{}}
 }
 
 func (c *credRequests) view(id string) (credRequest, bool) {
@@ -345,7 +362,7 @@ func (s *Server) credRun(ctx context.Context, t remoteTarget, raw json.RawMessag
 		agentName = ag.Name
 	}
 	now := time.Now().UTC()
-	req := &credRequest{ID: auth.RandomID("cr_"), State: "waiting", SessionID: info.ID, Handle: info.Handle, Agent: agentName,
+	req := &credRequest{ID: auth.RandomID("cr_"), Kind: credKind, State: "waiting", SessionID: info.ID, Handle: info.Handle, AgentID: info.Agent, Agent: agentName, Console: info.Name,
 		ProjectID: t.projectID, WorkspaceID: info.WorkspaceID, MachineID: machineID, Machine: host.Info().Name, Cwd: cwd,
 		Command: command, Why: why, Uses: uses, TimeoutMs: timeout.Milliseconds(), CreatedAt: now, done: make(chan struct{})}
 	if msg := s.credReqs.add(req); msg != "" {
@@ -427,8 +444,12 @@ func (s *Server) credAttention(in session.Info, r *credRequest) {
 	if utf8.RuneCountInString(body) > 200 {
 		body = string([]rune(body)[:200]) + "…"
 	}
+	title := who + " asks to use a credential"
+	if r.Kind == sudoKind {
+		title = who + " asks to run a command as " + r.User
+	}
 	a := s.attn.add(Attention{Kind: "credential", SessionID: r.SessionID, Handle: in.Handle, Agent: in.Agent, MachineName: r.Machine,
-		ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID, Title: who + " asks to use a credential", Body: body})
+		ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID, Title: title, Body: body})
 	s.events.Publish(map[string]any{"type": "attention", "attention": a})
 }
 
@@ -496,8 +517,12 @@ func credScript(command string, uses []credUse, values []string) (string, []byte
 	return b.String(), in.Bytes()
 }
 
-// credApprove takes the values the browser opened and starts the run.
-func (s *Server) credApprove(id string, values []string, by string) (credRequest, error) {
+// credApprove takes the values the browser opened and starts the run. scope is the grant the owner
+// gives with it: once (none), or for sudo_run session or always (sudorun.go).
+func (s *Server) credApprove(id string, values []string, by, scope string) (credRequest, error) {
+	if scope == "" {
+		scope = "once"
+	}
 	s.credReqs.mu.Lock()
 	r, ok := s.credReqs.m[id]
 	if !ok {
@@ -523,13 +548,38 @@ func (s *Server) credApprove(id string, values []string, by string) (credRequest
 		case r.Uses[i].Env != "" && strings.ContainsRune(v, 0):
 			s.credReqs.mu.Unlock()
 			return credRequest{}, fmt.Errorf("%w: an environment variable cannot hold a zero byte", errCredBad)
+		case r.Kind == sudoKind && strings.ContainsAny(v, "\x00\r\n"):
+			s.credReqs.mu.Unlock()
+			return credRequest{}, fmt.Errorf("%w: sudo takes a password of one line", errCredBad)
 		}
 	}
-	r.State, r.By = "running", by
+	var grant *sudoGrant
+	switch {
+	case scope == "once":
+	case r.Kind != sudoKind || (scope != "session" && scope != "always"):
+		s.credReqs.mu.Unlock()
+		return credRequest{}, fmt.Errorf("%w: grant scope %q", errCredBad, scope)
+	default:
+		g, err := s.sudoGrantFor(r, scope, values[0], by)
+		if err != nil {
+			s.credReqs.mu.Unlock()
+			return credRequest{}, err
+		}
+		grant, r.Grant = g, g.ID
+	}
+	r.State, r.By, r.Approved = "running", by, scope
 	view := r.copy()
 	s.credReqs.mu.Unlock()
+	if grant != nil {
+		s.credReqs.addGrant(grant)
+		s.events.Publish(map[string]any{"type": "sudoGrant"})
+	}
 	s.credPublish(id, "running")
-	go s.credExecute(view, slices.Clone(values))
+	if r.Kind == sudoKind {
+		go s.sudoExecute(view, values[0])
+	} else {
+		go s.credExecute(view, slices.Clone(values))
+	}
 	return view, nil
 }
 
@@ -540,7 +590,11 @@ var (
 )
 
 func (s *Server) credExecute(r credRequest, values []string) {
-	censor := vault.NewCensor(values)
+	named := make([]vault.Named, len(values))
+	for i, v := range values {
+		named[i] = vault.Named{Value: v, Item: r.Uses[i].Name}
+	}
+	censor := vault.NewNamedCensor(named)
 	host, ok := s.machines.Host(r.MachineID)
 	if !ok {
 		s.credEnd(r.ID, "running", "failed", "The command could not run: its machine is no longer registered.", true, nil)
@@ -558,15 +612,22 @@ func (s *Server) credExecute(r credRequest, values []string) {
 		s.credEnd(r.ID, "running", "failed", "The command could not run: "+censor.Clean(err.Error(), false), true, func(x *credRequest) { x.DurationMs = took })
 		return
 	}
-	text, isError := credOutcome(res, timeout, censor)
+	text, isError, masked := credOutcomeCount(res, timeout, censor)
 	code := res.ExitCode
-	s.credEnd(r.ID, "running", "done", text, isError, func(x *credRequest) { x.ExitCode, x.DurationMs = &code, took })
+	s.credEnd(r.ID, "running", "done", text, isError, func(x *credRequest) { x.ExitCode, x.DurationMs, x.Masked = &code, took, masked })
 }
 
-// credOutcome is what the agent reads, as the hub's bash tool would put it, with the values hidden.
-func credOutcome(res *machine.ExecResult, timeout time.Duration, censor *vault.Censor) (string, bool) {
-	out := censor.Clean(string(res.Stdout), res.Truncated)
-	if errOut := censor.Clean(string(res.Stderr), res.Truncated); errOut != "" {
+// credOutcomeCount is what the agent reads, as the hub's bash tool would put it, with the values
+// hidden, and how many times one was.
+func credOutcomeCount(res *machine.ExecResult, timeout time.Duration, censor *vault.Censor) (string, bool, int) {
+	out, n := censor.CleanCount(string(res.Stdout), res.Truncated)
+	errOut, m := censor.CleanCount(string(res.Stderr), res.Truncated)
+	text, isError := credOutcomeText(res, timeout, out, errOut)
+	return text, isError, n + m
+}
+
+func credOutcomeText(res *machine.ExecResult, timeout time.Duration, out, errOut string) (string, bool) {
+	if errOut != "" {
 		if out != "" && !strings.HasSuffix(out, "\n") {
 			out += "\n"
 		}
@@ -664,11 +725,18 @@ func credBy(p *principal) string {
 func (s *Server) handleCredentialApprove(w http.ResponseWriter, r *http.Request, p *principal) {
 	var req struct {
 		Values []string `json:"values"`
+		Grant  *struct {
+			Scope string `json:"scope"`
+		} `json:"grant"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	view, err := s.credApprove(r.PathValue("id"), req.Values, credBy(p))
+	scope := ""
+	if req.Grant != nil {
+		scope = req.Grant.Scope
+	}
+	view, err := s.credApprove(r.PathValue("id"), req.Values, credBy(p), scope)
 	if err != nil {
 		credErr(w, err)
 		return
@@ -742,6 +810,14 @@ func (s *Server) handleVaultAgentPut(w http.ResponseWriter, r *http.Request, p *
 		if _, ok := s.projects.Get(pid); !ok {
 			writeErrCode(w, http.StatusBadRequest, "project_not_found", fmt.Sprintf("project %s does not exist", pid))
 			return
+		}
+	}
+	if e.Sudo != nil && len(e.Projects) > 0 {
+		for _, m := range e.Sudo.Machines {
+			if _, ok := s.machines.Host(m.ID); !ok {
+				writeErrCode(w, http.StatusBadRequest, "machine_not_found", fmt.Sprintf("machine %s does not exist", m.ID))
+				return
+			}
 		}
 	}
 	saved, err := s.credVault.SetAgentEntry(e)

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -16,6 +17,7 @@ import (
 // gets past it, and that is why the owner sees the command before it runs.
 type Censor struct {
 	forms    []string
+	marks    []string
 	replacer *strings.Replacer
 }
 
@@ -28,19 +30,48 @@ const MinCensored = 4
 // minLine is the shortest line of a multi-line value hidden on its own, like a line of a key.
 const minLine = 8
 
-// NewCensor prepares to hide these values.
-func NewCensor(values []string) *Censor {
-	seen := map[string]bool{}
-	var forms []string
-	add := func(f string, min int) {
-		if len(f) >= min && !seen[f] {
-			seen[f] = true
-			forms = append(forms, f)
-		}
+// Named is a value with the name of the vault item it comes from, which the mark names.
+type Named struct {
+	Value, Item string
+}
+
+// Mark is what stands where a value of the item was: Hidden, then the item's name.
+func Mark(item string) string {
+	if item == "" {
+		return Hidden
 	}
-	for _, v := range values {
+	return Hidden + "[vault:" + item + "]"
+}
+
+// NewCensor prepares to hide these values with a plain mark.
+func NewCensor(values []string) *Censor {
+	named := make([]Named, len(values))
+	for i, v := range values {
+		named[i] = Named{Value: v}
+	}
+	return NewNamedCensor(named)
+}
+
+// NewNamedCensor prepares to hide these values, each with a mark that names its item.
+func NewNamedCensor(values []Named) *Censor {
+	seen := map[string]bool{}
+	type form struct{ text, mark string }
+	var forms []form
+	var marks []string
+	for _, nv := range values {
+		v := nv.Value
 		if len(v) < MinCensored {
 			continue
+		}
+		mark := Mark(nv.Item)
+		if !slices.Contains(marks, mark) {
+			marks = append(marks, mark)
+		}
+		add := func(f string, min int) {
+			if len(f) >= min && !seen[f] {
+				seen[f] = true
+				forms = append(forms, form{f, mark})
+			}
 		}
 		add(v, MinCensored)
 		if t := strings.TrimRight(v, "\r\n"); t != v {
@@ -63,12 +94,14 @@ func NewCensor(values []string) *Censor {
 		add(jsonInner(v, true), MinCensored)
 	}
 	// Longest first, so that a value inside a longer form never leaves the rest of it behind.
-	sort.Slice(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i].text) > len(forms[j].text) })
 	pairs := make([]string, 0, 2*len(forms))
-	for _, f := range forms {
-		pairs = append(pairs, f, Hidden)
+	texts := make([]string, len(forms))
+	for i, f := range forms {
+		pairs = append(pairs, f.text, f.mark)
+		texts[i] = f.text
 	}
-	return &Censor{forms: forms, replacer: strings.NewReplacer(pairs...)}
+	return &Censor{forms: texts, marks: marks, replacer: strings.NewReplacer(pairs...)}
 }
 
 // jsonInner is v as it stands between the quotes of a JSON string.
@@ -93,6 +126,16 @@ func (c *Censor) Clean(out string, cut bool) string {
 		return out
 	}
 	return c.replacer.Replace(out)
+}
+
+// CleanCount is Clean, and how many times it hid a value: the marks it put in, for the log.
+func (c *Censor) CleanCount(out string, cut bool) (string, int) {
+	clean := c.Clean(out, cut)
+	n := 0
+	for _, m := range c.marks {
+		n += strings.Count(clean, m) - strings.Count(out, m)
+	}
+	return clean, max(n, 0)
 }
 
 // dropPartial removes an end of out that a value starts with.

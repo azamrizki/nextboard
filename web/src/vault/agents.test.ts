@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentEntryFor, agentValues, sameEntry } from './agents';
+import { agentEntryFor, agentValues, grantScopes, sameEntry, sudoOn, sudoPatternMatch } from './agents';
 import { emptyItem, readRecord, type VaultItem } from './model';
 
 function login(patch: Partial<VaultItem> = {}): VaultItem {
@@ -57,5 +57,53 @@ describe('the share in a blob', () => {
     expect((readRecord(raw, 'item-0001', 1) as VaultItem).agents).toEqual({ projects: ['p_a'] });
     expect((readRecord({ ...raw, agents: 'all' }, 'item-0001', 1) as VaultItem).agents).toBeUndefined();
     expect((readRecord({ ...raw, agents: undefined }, 'item-0001', 1) as VaultItem).agents).toBeUndefined();
+  });
+});
+
+describe('sudo', () => {
+  const sudoLogin = (sudo: NonNullable<VaultItem['agents']>['sudo']) => login({ agents: { projects: ['p_a'], sudo } });
+
+  it('gives the hub the machines, approval and patterns, never the password', () => {
+    const it = sudoLogin({ machines: [{ id: 'm_prod', user: 'deploy' }, { id: 'local', user: '' }, { id: 'm_gone', user: '' }], approval: 'session', patterns: [' apt-get install * ', ''] });
+    const e = agentEntryFor(it, undefined, new Set(['m_prod', 'local']));
+    expect(e?.sudo).toEqual({ machines: [{ id: 'm_prod', user: 'deploy' }, { id: 'local' }], approval: 'session', patterns: ['apt-get install *'] });
+    expect(JSON.stringify(e)).not.toContain('sk_test');
+  });
+
+  it('is only for a login with a password, on a machine still there', () => {
+    expect(agentEntryFor(sudoLogin({ machines: [{ id: 'm_gone', user: '' }], approval: 'ask' }), undefined, new Set(['local']))?.sudo).toBeUndefined();
+    expect(agentEntryFor(login({ agents: { projects: ['p_a'], sudo: { machines: [{ id: 'local', user: '' }], approval: 'ask' } }, values: { username: 'x' }, fields: [{ name: 'k', value: 'v', hidden: true }] }))?.sudo).toBeUndefined();
+    expect(agentEntryFor(sudoLogin({ machines: [{ id: 'local', user: 'bad user' }], approval: 'ask' }))?.sudo).toEqual({ machines: [{ id: 'local' }], approval: 'ask' });
+  });
+
+  it('counts a change of sudo as a change of the entry', () => {
+    const a = agentEntryFor(sudoLogin({ machines: [{ id: 'local', user: '' }], approval: 'ask' }))!;
+    const b = agentEntryFor(sudoLogin({ machines: [{ id: 'local', user: '' }], approval: 'always' }))!;
+    expect(sameEntry(a, b)).toBe(false);
+    expect(sameEntry({ ...a, sudo: undefined }, a)).toBe(false);
+    expect(sameEntry({ ...a }, a)).toBe(true);
+  });
+
+  it('comes back from a blob, and junk does not', () => {
+    const raw = { k: 'item', type: 'login', name: 'x', agents: { projects: ['p_a'], sudo: { machines: [{ id: 'local', user: 'me' }, { id: 'local' }, 3, { user: 'x' }], approval: 'forever', patterns: ['nginx -t', 7, ''] } } };
+    expect((readRecord(raw, 'item-0001', 1) as VaultItem).agents?.sudo).toEqual({ machines: [{ id: 'local', user: 'me' }], approval: 'ask', patterns: ['nginx -t'] });
+    expect((readRecord({ ...raw, agents: { projects: ['p_a'], sudo: 'yes' } }, 'item-0001', 1) as VaultItem).agents).toEqual({ projects: ['p_a'] });
+  });
+
+  it('offers only the grants the item allows', () => {
+    expect(grantScopes('ask')).toEqual(['once']);
+    expect(grantScopes('session')).toEqual(['once', 'session']);
+    expect(grantScopes('always')).toEqual(['once', 'session', 'always']);
+    expect(grantScopes(undefined)).toEqual(['once']);
+    const it = sudoLogin({ machines: [{ id: 'local', user: '' }], approval: 'always' });
+    expect(sudoOn(it, 'local')?.approval).toBe('always');
+    expect(sudoOn(it, 'm_other')).toBeUndefined();
+  });
+
+  it('matches patterns as the hub does', () => {
+    expect(sudoPatternMatch('apt-get install *', 'apt-get  install -y nginx')).toBe(true);
+    expect(sudoPatternMatch('apt-get install *', 'apt-get install x; rm -rf /')).toBe(false);
+    expect(sudoPatternMatch('nginx -t', 'nginx -tx')).toBe(false);
+    expect(sudoPatternMatch('systemctl * nginx', 'systemctl restart nginx')).toBe(true);
   });
 });

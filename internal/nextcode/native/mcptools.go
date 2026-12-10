@@ -40,9 +40,11 @@ type mcpTool struct {
 
 func (t *mcpTool) Def() llm.ToolDef { return t.def }
 
-// Kind: NextCode's own agent tool asks nothing (what its sub-agents do asks); others ask.
+// Kind: NextCode's own agent tool asks nothing (what its sub-agents do asks), nor do sudo_run and
+// credential_result, which the hub has the owner approve in NextBoard; others ask.
 func (t *mcpTool) Kind() string {
-	if t.def.Name == "mcp__nextboard__agent" {
+	switch t.def.Name {
+	case "mcp__nextboard__agent", "mcp__nextboard__sudo_run", "mcp__nextboard__credential_result":
 		return tools.KindMeta
 	}
 	return KindMCP

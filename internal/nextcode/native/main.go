@@ -67,6 +67,7 @@ type config struct {
 	stateDir      string
 	homeDir       string // "" = no ledger
 	blocked       []string
+	noSudo        bool // sudo in its Bash is refused: root commands go through the hub's sudo_run
 	sandbox       *tools.Sandbox
 	environ       []string // the environment of the commands the tools run
 	secret        string   // the provider's key, kept out of every line the agent writes
@@ -262,6 +263,7 @@ func (c *config) environment(getenv func(string) string) error {
 	var g struct {
 		Blocked []string       `json:"blocked"`
 		Sandbox *tools.Sandbox `json:"sandbox"`
+		NoSudo  bool           `json:"noSudo"`
 	}
 	if err := json.Unmarshal([]byte(raw), &g); err != nil {
 		return fmt.Errorf("%s is not valid JSON: %v", guardEnv, err)
@@ -271,7 +273,7 @@ func (c *config) environment(getenv func(string) string) error {
 			c.blocked = append(c.blocked, p)
 		}
 	}
-	c.sandbox = g.Sandbox
+	c.sandbox, c.noSudo = g.Sandbox, g.NoSudo
 	return nil
 }
 

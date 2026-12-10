@@ -85,3 +85,17 @@ func TestPrefixAtEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestCensorMarksTheItem(t *testing.T) {
+	c := NewNamedCensor([]Named{{Value: "hunter2-secret", Item: "sudo · servers"}, {Value: "tok-abcdef", Item: "API"}})
+	out, n := c.CleanCount("pw=hunter2-secret\nkey=tok-abcdef tok-abcdef\nold ••••[vault:API]\n", false)
+	if out != "pw=••••[vault:sudo · servers]\nkey=••••[vault:API] ••••[vault:API]\nold ••••[vault:API]\n" || n != 3 {
+		t.Fatalf("%q %d", out, n)
+	}
+	if out, n := NewCensor([]string{"hunter2-secret"}).CleanCount("a hunter2-secret b", false); out != "a ••••"+" b" || n != 1 {
+		t.Fatalf("plain %q %d", out, n)
+	}
+	if Mark("") != Hidden || Mark("x") != "••••[vault:x]" {
+		t.Fatal("Mark")
+	}
+}

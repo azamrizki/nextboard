@@ -455,3 +455,25 @@ func firstOf(lines []map[string]any, match func(map[string]any) bool) (map[strin
 	}
 	return nil, false
 }
+
+// sudo in its Bash is refused in every mode, with the pointer to sudo_run, when the hub says so.
+func TestSudoRefused(t *testing.T) {
+	a, _ := testAgent(t)
+	in := func(cmd string) json.RawMessage { b, _ := json.Marshal(map[string]string{"command": cmd}); return b }
+	for _, mode := range modes {
+		a.setMode(mode)
+		a.cfg.noSudo = true
+		for _, cmd := range []string{"sudo apt-get install -y nginx", "ls && sudo id", "env X=1 doas id"} {
+			if v := a.decide(tools.KindExec, "Bash", in(cmd)); v.deny == "" || !strings.HasPrefix(v.deny, "Use the sudo_run tool") {
+				t.Errorf("%s, %q: %+v", mode, cmd, v)
+			}
+		}
+		if v := a.decide(tools.KindExec, "Bash", in("grep sudo /etc/group")); v.deny != "" && v.deny != planDenied {
+			t.Errorf("%s: grep sudo refused: %+v", mode, v)
+		}
+		a.cfg.noSudo = false
+		if v := a.decide(tools.KindExec, "Bash", in("sudo id")); v.deny != "" && v.deny != planDenied {
+			t.Errorf("%s: refused without the guard: %+v", mode, v)
+		}
+	}
+}

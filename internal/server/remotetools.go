@@ -173,6 +173,8 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 		}
 		prompt.WriteString(s.orch.LaunchMemory(sp.ID, sp.WorkspaceID, sp.ProjectID, sp.PartID, claude))
 	}
+	// root commands go through sudo_run, approved and logged (guard.go, SudoInvoked)
+	c.NoSudo = sp.ProjectID != ""
 	if s.orch != nil {
 		c.Blocked = s.blockedIn(sp.ProjectID, sp.PartID)
 		if sp.Root {
@@ -180,7 +182,7 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 		}
 		// Codex keeps its rules in its config folder: only in one the hub made, never the user's own.
 		if a.CapBase() == "codex" && hasProfile && pf.CreatedByHub && !c.Remote {
-			if err := agent.WriteCodexRules(pf.Dir, s.allBlocked()); err != nil {
+			if err := agent.WriteCodexRules(pf.Dir, s.allBlocked(), true); err != nil {
 				log.Printf("codex rules: %v", err)
 			}
 		}
@@ -283,10 +285,17 @@ func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchC
 		}
 		c.WorkDir, c.TrustDir, c.AddDirs = sp.Cwd, sp.Cwd, rootAddDirs(pr)
 	}
+	c.NoSudo = sp.ProjectID != ""
 	if s.orch != nil {
 		c.Blocked = s.blockedIn(sp.ProjectID, sp.PartID)
 		if sp.Root {
 			c.Blocked = s.rootBlocked(sp.ProjectID)
+		}
+	}
+	// the Codex engine refuses sudo by the rules in its home, a folder the hub made
+	if pf, ok := s.profiles.Get(sp.ProfileID); ok && pf.CreatedByHub && a.CapBase() == "codex" && !c.Remote {
+		if err := agent.WriteCodexRules(pf.Dir, nil, true); err != nil {
+			log.Printf("codex rules: %v", err)
 		}
 	}
 	if sp.MachineID == machine.LocalID && !c.Remote {
@@ -411,6 +420,9 @@ type remoteTarget struct {
 	sessionID, workspaceID string
 	// credentials: the owner shares vault items with agents of this project (credrun.go)
 	credentials bool
+	// sudo: an item gives the sudo password of the console's machine to agents of its project
+	// (sudorun.go); NextCode gets it too
+	sudo bool
 	// homePart names the console's own part, parts are the project's others (remoteparts.go);
 	// inPart is the other part one call works in.
 	homePart, inPart     string
@@ -461,6 +473,12 @@ func (t remoteTarget) tools() []map[string]any {
 	if t.credentials && t.sessionID != "" && t.projectID != "" {
 		list = append(list, credentialToolList...)
 	}
+	if t.sudo && t.sessionID != "" && t.projectID != "" {
+		if !t.credentials {
+			list = append(list, credentialToolList[2]) // credential_result, to wait for it
+		}
+		list = append(list, sudoToolDef)
+	}
 	if t.databases && t.projectID != "" {
 		list = append(list, dbToolList...)
 	}
@@ -497,6 +515,7 @@ func (s *Server) handleRemoteMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	t := remoteTarget{machineID: sp.RemoteMachineID, cwd: sp.RemoteCwd, projectID: sp.ProjectID, memory: true, sessionID: sp.ID, workspaceID: sp.WorkspaceID,
 		credentials: sp.ProjectID != "" && s.credVault != nil && s.credVault.HasAgentEntries(sp.ProjectID),
+		sudo:        s.hasSudo(sp),
 		databases:   sp.ProjectID != "" && s.dbAgentsMay(sp.ProjectID)}
 	if sess.IsNextCode() {
 		// independent of NextBoard's agents (docs/API-agents.md §30): the server's tools only,
@@ -676,6 +695,15 @@ func (s *Server) remoteRPC(ctx context.Context, t remoteTarget, req rpcRequest) 
 			}
 			return remoteAnswer(s.runSubAgents(ctx, t.sessionID, p.Arguments)), nil
 		}
+		if p.Name == "sudo_run" || (p.Name == "credential_result" && t.sudo) {
+			if !t.sudo {
+				return remoteAnswer("this console does not have the tool sudo_run: the owner keeps no sudo password for agents of this project on its machine", true), nil
+			}
+			if p.Name == "sudo_run" {
+				return remoteAnswer(s.sudoRun(ctx, t, p.Arguments)), nil
+			}
+			return remoteAnswer(s.credentialTool(ctx, t, p.Name, p.Arguments)), nil
+		}
 		if !t.memory && (strings.HasPrefix(p.Name, "memory_") || strings.HasPrefix(p.Name, "credential_") || missionTools[p.Name] || p.Name == "board_diagram") {
 			return remoteAnswer("this console does not have the tool "+p.Name, true), nil
 		}
@@ -732,11 +760,15 @@ func (s *Server) remoteRPC(ctx context.Context, t remoteTarget, req rpcRequest) 
 		if !ok {
 			return remoteAnswer("That server is no longer registered in NextBoard.", true), nil
 		}
-		if p.Name == "bash" && s.orch != nil {
+		if p.Name == "bash" {
 			var a struct {
 				Command string `json:"command"`
 			}
 			if json.Unmarshal(p.Arguments, &a) == nil {
+				// a console of a project runs root commands through sudo_run, approved and logged
+				if t.projectID != "" && agent.SudoInvoked(a.Command) {
+					return remoteAnswer(agent.SudoRefused, true), nil
+				}
 				if answer := s.blockedAnswer(t, a.Command); answer != "" {
 					return remoteAnswer(answer, true), nil
 				}

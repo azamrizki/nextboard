@@ -4,7 +4,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { store as hubStore } from '../store';
-import { reconcileAgents, syncAgentEntry } from './agents';
+import { agentApi, reconcileAgents, syncAgentEntry } from './agents';
 import { vaultApi, type VaultBlob, type VaultHeader } from './api';
 import { copyText } from '../lib/clipboard';
 import { vaultSupported, createKey, fromB64, keyFromPasskey, keyFromPinSecret, open, openKey, proofForPin, randomId, rewrapKey, seal, toB64, wrapKeyForPasskey, wrapKeyForPin, type AeadKey, type PasskeyRecord, type PinRecord } from './crypto';
@@ -208,7 +208,11 @@ const lockChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChann
 export function lockVault(everywhere = false) {
   closeSession();
   set({ status: header ? 'locked' : 'loading', ...CLOSED });
-  if (everywhere) lockChannel?.postMessage('lock');
+  if (everywhere) {
+    lockChannel?.postMessage('lock');
+    // Lock all: what a console's session may run with sudo without asking ends too
+    agentApi.endSessionGrants().catch((err) => console.warn('vault: could not end the sudo grants', errorMessage(err)));
+  }
 }
 
 /** Logged out, or the session ended. */
@@ -365,7 +369,7 @@ async function adoptKey(opened: AeadKey) {
   await refresh();
   if (state.status === 'unlocked') {
     void purgeTrash();
-    void reconcileAgents(state.items, knownProjects());
+    void reconcileAgents(state.items, knownProjects(), knownMachines());
   }
 }
 
@@ -373,6 +377,12 @@ async function adoptKey(opened: AeadKey) {
 function knownProjects(): Set<string> | undefined {
   const s = hubStore.getState();
   return s.projectsReady ? new Set(Object.keys(s.projects)) : undefined;
+}
+
+/** Machines an item may be the sudo password of: unknown until the live state has them. */
+function knownMachines(): Set<string> | undefined {
+  const s = hubStore.getState();
+  return s.projectsReady ? new Set([...Object.keys(s.machines), ...Object.keys(s.archivedMachines)]) : undefined;
 }
 
 export async function unlockVault(password: string) {
@@ -659,7 +669,7 @@ export async function saveItem(item: VaultItem, opts: { force?: boolean } = {}):
   try {
     const saved = await writeRecord(stamped, opts.force ? (records.get(id)?.rev ?? 0) : item.rev);
     // What agents may ask for follows the blob; only items that are or were shared cost a request.
-    if (saved.agents || (before?.k === 'item' && before.agents)) await syncAgentEntry(saved, knownProjects());
+    if (saved.agents || (before?.k === 'item' && before.agents)) await syncAgentEntry(saved, knownProjects(), knownMachines());
     return saved;
   } catch (err) {
     if (isConflict(err)) await refresh();

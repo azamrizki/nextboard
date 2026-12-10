@@ -96,6 +96,9 @@ func (a *agent) decideExec(mode string, rules []rule, input json.RawMessage) ver
 	if cmd == "" {
 		return verdict{deny: "Bash needs a command."}
 	}
+	if a.cfg.noSudo && guard.SudoInvoked(cmd) {
+		return verdict{deny: guard.SudoRefused} // in every mode, Bypass too
+	}
 	if p := guard.CommandBlocked(a.cfg.blocked, cmd); p != "" {
 		return verdict{ask: &askSpec{reason: fmt.Sprintf("The command matches %s, on the project's list of commands that need the owner's approval.", strconv.Quote(p))}}
 	}

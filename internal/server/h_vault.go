@@ -17,6 +17,7 @@ func (s *Server) setupVault() {
 	s.credVault = vault.New(s.st)
 	s.credVault.Publish = s.events.Publish
 	s.credReqs = newCredRequests()
+	s.wireSudoGrants()
 }
 
 func vaultErr(w http.ResponseWriter, err error) {
@@ -191,5 +192,7 @@ func (s *Server) handleVaultReset(w http.ResponseWriter, r *http.Request, p *pri
 		vaultErr(w, err)
 		return
 	}
+	// the passwords sudo_run grants hold came from the vault that is gone
+	s.sudoDropGrants(func(*sudoGrant) bool { return true })
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kept": kept})
 }

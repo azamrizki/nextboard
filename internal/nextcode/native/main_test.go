@@ -72,7 +72,7 @@ func TestParse(t *testing.T) {
 	if err := os.WriteFile(prompt, []byte("HUB CONTEXT"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{stateEnv: "/state", homeEnv: "/home", guardEnv: `{"blocked":["git push",""],"sandbox":{"network":true,"write":["/tmp"]}}`}
+	env := map[string]string{stateEnv: "/state", homeEnv: "/home", guardEnv: `{"blocked":["git push",""],"sandbox":{"network":true,"write":["/tmp"]},"noSudo":true}`}
 	args := []string{"--provider-kind", "openai", "--base-url", "http://127.0.0.1:8080/v1", "--api", "responses", "--model", "gpt-x", "--effort", "high",
 		"--resume", "abc-123", "--permission-mode", "auto", "--append-system-prompt-file", prompt, "--add-dir", "rel", "--add-dir", "/abs/dir",
 		"--max-tokens", "4096", "--context-window", "64000"}
@@ -87,7 +87,7 @@ func TestParse(t *testing.T) {
 	if len(c.addDirs) != 2 || c.addDirs[0] != filepath.Join(cwd, "rel") || c.addDirs[1] != "/abs/dir" {
 		t.Fatalf("add dirs: %v", c.addDirs)
 	}
-	if len(c.blocked) != 1 || c.blocked[0] != "git push" || c.sandbox == nil || !c.sandbox.Network || c.sandbox.Write[0] != "/tmp" {
+	if len(c.blocked) != 1 || c.blocked[0] != "git push" || !c.noSudo || c.sandbox == nil || !c.sandbox.Network || c.sandbox.Write[0] != "/tmp" {
 		t.Fatalf("guard: %v %+v", c.blocked, c.sandbox)
 	}
 	c, err = parse(goodArgs, func(k string) string { return env[k] }, cwd)

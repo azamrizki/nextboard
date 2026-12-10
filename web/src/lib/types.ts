@@ -1134,6 +1134,7 @@ export type HubEvent =
   /** This PC's reading, every 5 s while a page is open (docs/API.md, Host resources). */
   | { type: 'host'; host: HostSnapshot }
   | { type: 'credentialRequest'; id: string; state: string }
+  | { type: 'sudoGrant' }
   // the database browser (docs/API-db.md)
   | { type: 'db'; connection: import('../db/types').Connection; status: import('../db/types').Status }
   | { type: 'dbRemoved'; id: string; projectId: string }

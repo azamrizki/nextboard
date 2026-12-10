@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,6 +75,9 @@ type LaunchContext struct {
 	Commands []ProjectCommand
 	// Blocked are the commands that need the owner's approval (guard.go).
 	Blocked []string
+	// NoSudo refuses sudo in the CLI's own shell (guard.go, SudoInvoked): a console of a project
+	// runs root commands through the hub's sudo_run.
+	NoSudo bool
 	// Sandbox limits what the CLI's commands may do; nil = what the CLI does by itself.
 	Sandbox *Sandbox
 	// AddDirs are folders outside WorkDir the CLI may change as if they were in it: at a project
@@ -145,7 +149,7 @@ var MissionReadTools = []string{"mission_read"}
 // CredentialTools are approved without the CLI asking as well: the hub asks the owner in the
 // browser for every command that gets a value (docs/API-vault.md), so a second prompt in the
 // console would only be a click more.
-var CredentialTools = []string{"credential_list", "credential_run", "credential_result"}
+var CredentialTools = []string{"credential_list", "credential_run", "credential_result", "sudo_run"}
 
 // DatabaseTools are approved without the CLI asking too: reads are within the connection's agent
 // access, and a write that needs the owner waits for the owner's approval in the browser
@@ -264,8 +268,12 @@ func planContext(a Agent, c *LaunchContext) contextPlan {
 		}
 	case "opencode":
 		perm := map[string]any{"nextboard_*": "ask"}
-		if len(c.Blocked) > 0 && !c.Remote {
-			perm["bash"] = OpenCodeBash(c.Blocked)
+		if (len(c.Blocked) > 0 || c.NoSudo) && !c.Remote {
+			bash := OpenCodeBash(c.Blocked)
+			if c.NoSudo {
+				maps.Copy(bash, OpenCodeSudo())
+			}
+			perm["bash"] = bash
 		}
 		for _, tool := range slices.Concat(MemoryReadTools, MissionReadTools, CredentialTools, DatabaseTools) {
 			perm["nextboard_"+tool] = "allow"
@@ -322,7 +330,7 @@ func planContext(a Agent, c *LaunchContext) contextPlan {
 				p.args = append(p.args, "--add-dir", d)
 			}
 		}
-		if g := nextcodeGuard(c.Blocked, c.Sandbox); g != "" {
+		if g := nextcodeGuard(c.Blocked, c.Sandbox, c.NoSudo && !c.Remote); g != "" {
 			p.env = append(p.env, "NB_NEXTCODE_GUARD="+g)
 		}
 		// the MCP servers Settings › NextCode gives it, their values in variables of their own
@@ -361,7 +369,7 @@ func planContext(a Agent, c *LaunchContext) contextPlan {
 // claudeSettings is the inline value of --settings: hooks, where this launch keeps
 // its auto memory, whether it signs commits, the folders it works in besides its own, the
 // commands that ask and the tools allowed by rule. Nothing is written to any settings file.
-func claudeSettings(hooks bool, memoryDir string, noCoAuthor bool, blocked, allow, dirs []string, sandbox *Sandbox) string {
+func claudeSettings(hooks bool, memoryDir string, noCoAuthor bool, blocked, allow, deny, dirs []string, sandbox *Sandbox) string {
 	v := map[string]any{}
 	if sb := sandbox; sb != nil {
 		s := map[string]any{"enabled": true,
@@ -373,7 +381,7 @@ func claudeSettings(hooks bool, memoryDir string, noCoAuthor bool, blocked, allo
 		}
 		v["sandbox"] = s
 	}
-	if len(blocked) > 0 || len(allow) > 0 || len(dirs) > 0 {
+	if len(blocked) > 0 || len(allow) > 0 || len(deny) > 0 || len(dirs) > 0 {
 		perm := map[string]any{}
 		if len(dirs) > 0 {
 			perm["additionalDirectories"] = dirs
@@ -383,6 +391,9 @@ func claudeSettings(hooks bool, memoryDir string, noCoAuthor bool, blocked, allo
 		}
 		if len(allow) > 0 {
 			perm["allow"] = allow
+		}
+		if len(deny) > 0 {
+			perm["deny"] = deny // deny wins over ask and allow, in every mode
 		}
 		v["permissions"] = perm
 	}
@@ -748,10 +759,13 @@ func buildFull(a Agent, o Options) (Plan, launchParts, error) {
 	}
 	claudeHooks := a.LiveStatus == LiveClaudeHooks && len(live) > 0
 	noCoAuthor := a.CapBase() == "claude" && !o.CoAuthor
-	var blocked []string
+	var blocked, deny []string
 	var sandbox *Sandbox
 	if o.Context != nil && !o.Context.Remote && a.CapBase() == "claude" { // on a server its Bash is off, and the hub's tool looks
 		blocked, sandbox = o.Context.Blocked, o.Context.Sandbox
+		if o.Context.NoSudo {
+			deny = ClaudeSudoDenyRules()
+		}
 	}
 	// Claude Code's default, auto mode, checks each action on Anthropic's servers, which a gateway
 	// does not reach: every tool call then stops on "Auto mode can't check actions" (Claude Code
@@ -777,7 +791,7 @@ func buildFull(a Agent, o Options) (Plan, launchParts, error) {
 	if a.CapBase() == "claude" {
 		dirs = claudeAddDirs(o.Context, a.TakesContext())
 	}
-	if (memoryDir != "" || noCoAuthor || len(blocked) > 0 || sandbox != nil || len(allow) > 0 || len(dirs) > 0) && !claudeHooks {
+	if (memoryDir != "" || noCoAuthor || len(blocked) > 0 || sandbox != nil || len(allow) > 0 || len(deny) > 0 || len(dirs) > 0) && !claudeHooks {
 		wrapperArgs = append(wrapperArgs, "--settings", "$NB_HOOKS")
 	}
 	model, effort := o.Model, o.Effort
@@ -811,8 +825,8 @@ func buildFull(a Agent, o Options) (Plan, launchParts, error) {
 		"NB_HOOK_SH=" + HookScript,
 		"TERM_PROGRAM=nextboard",
 	}
-	if claudeHooks || memoryDir != "" || noCoAuthor || len(blocked) > 0 || sandbox != nil || len(allow) > 0 || len(dirs) > 0 {
-		p.Env = append(p.Env, "NB_HOOKS="+claudeSettings(claudeHooks, memoryDir, noCoAuthor, blocked, allow, dirs, sandbox))
+	if claudeHooks || memoryDir != "" || noCoAuthor || len(blocked) > 0 || sandbox != nil || len(allow) > 0 || len(deny) > 0 || len(dirs) > 0 {
+		p.Env = append(p.Env, "NB_HOOKS="+claudeSettings(claudeHooks, memoryDir, noCoAuthor, blocked, allow, deny, dirs, sandbox))
 	}
 	if o.HookURL != "" {
 		p.Env = append(p.Env, "NB_HOOK_URL="+o.HookURL)
@@ -877,7 +891,7 @@ func planNextCode(a Agent, c *LaunchContext) (contextPlan, bool) {
 			// spawning sub-agents asks nothing (what they do asks); a call lasts as long as they work,
 			// also when it says nothing for a while (Claude Code gives up after 5 minutes of that; the
 			// hub also sends progress while they work)
-			p.args = append(p.args, "--allowedTools", "mcp__nextboard__agent")
+			p.args = append(p.args, "--allowedTools", "mcp__nextboard__agent,mcp__nextboard__sudo_run,mcp__nextboard__credential_result")
 			p.env = append(p.env, "MCP_TOOL_TIMEOUT=3600000", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=3600000")
 		}
 		if c.Remote {

@@ -24,11 +24,18 @@ const (
 	maxAgentValues  = 32
 	maxAgentValue   = 100
 	maxAgentProjs   = 64
+	maxSudoMachines = 32
+	maxSudoPatterns = 32
+	maxSudoPattern  = 200
 )
 
 var (
 	projectIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	agentTypes  = map[string]bool{"login": true, "card": true, "identity": true, "note": true, "ssh": true}
+	machineIDRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	// sudoUserRe is a user name sudo -u takes: no option, no space, nothing a shell reads.
+	sudoUserRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+	sudoApproval = map[string]bool{"ask": true, "session": true, "always": true}
 )
 
 // AgentEntry is one item the owner lets agents of some projects ask for.
@@ -38,8 +45,71 @@ type AgentEntry struct {
 	Type     string   `json:"type"`
 	Projects []string `json:"projects"`
 	// Values are the names of what a command can be given, like "password" or a custom field's name.
-	Values    []string  `json:"values"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Values []string `json:"values"`
+	// Sudo: the item's password is the sudo password on these machines (sudo_run). Only what the
+	// hub needs to offer the tool and to keep a grant within the owner's limits: never a value.
+	Sudo      *AgentSudo `json:"sudo,omitempty"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+}
+
+// AgentSudo is the public part of an item's sudo setting (docs/API-vault.md, "sudo_run").
+type AgentSudo struct {
+	Machines []SudoMachine `json:"machines"`
+	// Approval: ask (every command), session (the owner may allow a console's commands until it
+	// closes) or always (the owner may allow an agent of a project on a machine until the hub
+	// restarts).
+	Approval string `json:"approval"`
+	// Patterns limit what a session or always grant lets run without asking: a command that
+	// matches none of them asks again. None = any command.
+	Patterns []string `json:"patterns,omitempty"`
+}
+
+// SudoMachine is one machine the password works for: its id, and who the commands run as
+// ("" = root).
+type SudoMachine struct {
+	ID   string `json:"id"`
+	User string `json:"user,omitempty"`
+}
+
+// SudoOn is the item's sudo setting for one machine, if it has one.
+func (e AgentEntry) SudoOn(machineID string) (SudoMachine, bool) {
+	if e.Sudo == nil || e.Type != "login" {
+		return SudoMachine{}, false
+	}
+	for _, m := range e.Sudo.Machines {
+		if m.ID == machineID {
+			return m, true
+		}
+	}
+	return SudoMachine{}, false
+}
+
+func (x *AgentSudo) validate() error {
+	if len(x.Machines) == 0 || len(x.Machines) > maxSudoMachines {
+		return fmt.Errorf("%w: sudo machines", ErrInvalid)
+	}
+	seen := map[string]bool{}
+	for _, m := range x.Machines {
+		if !machineIDRe.MatchString(m.ID) || seen[m.ID] {
+			return fmt.Errorf("%w: sudo machine %q", ErrInvalid, m.ID)
+		}
+		seen[m.ID] = true
+		if m.User != "" && !sudoUserRe.MatchString(m.User) {
+			return fmt.Errorf("%w: sudo user %q", ErrInvalid, m.User)
+		}
+	}
+	if !sudoApproval[x.Approval] {
+		return fmt.Errorf("%w: sudo approval %q", ErrInvalid, x.Approval)
+	}
+	if len(x.Patterns) > maxSudoPatterns {
+		return fmt.Errorf("%w: sudo patterns", ErrInvalid)
+	}
+	for _, p := range x.Patterns {
+		if !plainText(p, maxSudoPattern) {
+			return fmt.Errorf("%w: sudo pattern %q", ErrInvalid, p)
+		}
+	}
+	return nil
 }
 
 // For reports whether agents of the project may ask for this item.
@@ -80,6 +150,17 @@ func (e AgentEntry) validate() error {
 			return fmt.Errorf("%w: value name %q", ErrInvalid, v)
 		}
 		seen[k] = true
+	}
+	if e.Sudo != nil {
+		if e.Type != "login" {
+			return fmt.Errorf("%w: only a login gives a sudo password", ErrInvalid)
+		}
+		if !slices.ContainsFunc(e.Values, func(v string) bool { return v == "password" }) {
+			return fmt.Errorf("%w: a sudo password needs the item's password", ErrInvalid)
+		}
+		if err := e.Sudo.validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -122,6 +203,18 @@ func (s *Service) AgentEntriesFor(projectID string) []AgentEntry {
 		return nil
 	}
 	return sortedEntries(s.d.Agents, func(e AgentEntry) bool { return e.For(projectID) })
+}
+
+// SudoEntriesFor returns the items agents of the project may use as the sudo password on a
+// machine, by name.
+func (s *Service) SudoEntriesFor(projectID, machineID string) []AgentEntry {
+	var out []AgentEntry
+	for _, e := range s.AgentEntriesFor(projectID) {
+		if _, ok := e.SudoOn(machineID); ok {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // HasAgentEntries reports whether agents of the project may ask for anything at all: only then do

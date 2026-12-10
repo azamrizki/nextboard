@@ -127,3 +127,55 @@ func TestAgentCatalogNeedsAVault(t *testing.T) {
 		t.Fatalf("no vault: %v", err)
 	}
 }
+
+func TestAgentSudo(t *testing.T) {
+	s, _ := ready(t)
+	if _, err := s.Put("abcdefgh", b64(64), 0); err != nil {
+		t.Fatal(err)
+	}
+	e := entry("abcdefgh", "p_one")
+	e.Values = []string{"username", "password"}
+	e.Sudo = &AgentSudo{Machines: []SudoMachine{{ID: "local", User: "me"}, {ID: "m_prod1"}}, Approval: "session", Patterns: []string{"apt-get install *"}}
+	if _, err := s.SetAgentEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.SudoEntriesFor("p_one", "m_prod1"); len(got) != 1 || got[0].Sudo.Approval != "session" {
+		t.Fatalf("sudo entries %+v", got)
+	}
+	if len(s.SudoEntriesFor("p_one", "m_other")) != 0 || len(s.SudoEntriesFor("p_two", "local")) != 0 {
+		t.Fatal("sudo on a machine or project it is not for")
+	}
+	if m, ok := got(s, "local"); !ok || m.User != "me" {
+		t.Fatalf("SudoOn %+v", m)
+	}
+	bad := map[string]func(*AgentEntry){
+		"not a login":    func(e *AgentEntry) { e.Type = "note" },
+		"no password":    func(e *AgentEntry) { e.Values = []string{"username"} },
+		"no machine":     func(e *AgentEntry) { e.Sudo.Machines = nil },
+		"same machine":   func(e *AgentEntry) { e.Sudo.Machines = []SudoMachine{{ID: "local"}, {ID: "local"}} },
+		"bad machine":    func(e *AgentEntry) { e.Sudo.Machines = []SudoMachine{{ID: "a b"}} },
+		"bad user":       func(e *AgentEntry) { e.Sudo.Machines = []SudoMachine{{ID: "local", User: "-u root"}} },
+		"bad approval":   func(e *AgentEntry) { e.Sudo.Approval = "never" },
+		"bad pattern":    func(e *AgentEntry) { e.Sudo.Patterns = []string{"a\nb"} },
+		"empty pattern":  func(e *AgentEntry) { e.Sudo.Patterns = []string{""} },
+		"too many users": func(e *AgentEntry) { e.Sudo.Machines = make([]SudoMachine, maxSudoMachines+1) },
+	}
+	for name, change := range bad {
+		x := e
+		sudo := *e.Sudo
+		x.Sudo = &sudo
+		change(&x)
+		if _, err := s.SetAgentEntry(x); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func got(s *Service, machineID string) (SudoMachine, bool) {
+	for _, e := range s.AgentEntriesFor("p_one") {
+		if m, ok := e.SudoOn(machineID); ok {
+			return m, true
+		}
+	}
+	return SudoMachine{}, false
+}

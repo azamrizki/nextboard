@@ -1271,7 +1271,7 @@ nextboard nextcode-agent --provider-kind anthropic|openai --base-url URL [--api 
 NB_PROVIDER_KEY    the key ("" when the provider has none: no stand-in key)
 NEXTCODE_STATE     <data>/nextcode/api, its conversations
 NEXTCODE_HOME      <data>/providers/<provider id>/nextcode, its usage ledger
-NB_NEXTCODE_GUARD  {"blocked":[patterns],"sandbox":{"network":bool,"write":[dirs]}}, when there is either
+NB_NEXTCODE_GUARD  {"blocked":[patterns],"sandbox":{"network":bool,"write":[dirs]},"noSudo":bool}, when there is any (noSudo: a project's console refuses sudo, docs/API-vault.md sudo_run)
 ```
 
   - `--base-url` is the provider's as stored, `--api` only for an OpenAI provider that has one, `--auth` only for an Anthropic one. The hub picks the conversation id (a UUID), as for the Claude engine; the engine adds `--permission-mode` and none of Claude Code's flags.

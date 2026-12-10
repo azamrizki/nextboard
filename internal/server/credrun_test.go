@@ -254,7 +254,7 @@ func TestCredentialRunHidesTheValues(t *testing.T) {
 	}
 
 	text, isErr = c.result(id)
-	if isErr || !strings.Contains(text, "env="+vault.Hidden+"|") || !strings.Contains(text, "done") {
+	if isErr || !strings.Contains(text, "env="+vault.Mark("Stripe test")+"|") || !strings.Contains(text, "done") {
 		t.Fatalf("result: %v\n%s", isErr, text)
 	}
 	for _, leak := range []string{"CANARY", base64.StdEncoding.EncodeToString([]byte(secret))[:16], "second line"} {
@@ -271,7 +271,7 @@ func TestCredentialRunHidesTheValues(t *testing.T) {
 		t.Fatalf("after: %v", r)
 	}
 	_, lg := c.do("GET", "/api/vault/agent-log", nil, nil)
-	if items := lg["items"].([]any); len(items) != 1 || items[0].(map[string]any)["state"] != "done" {
+	if items := lg["items"].([]any); len(items) != 1 || items[0].(map[string]any)["state"] != "done" || items[0].(map[string]any)["kind"] != "credential" || items[0].(map[string]any)["masked"] != float64(2) {
 		t.Fatalf("log %v", lg)
 	}
 
@@ -372,7 +372,7 @@ func TestCredentialRunFailureIsCensored(t *testing.T) {
 		t.Fatal(st)
 	}
 	text, isErr := c.result(id)
-	if !isErr || text != "exit code 3\nbad key "+vault.Hidden+"\n" {
+	if !isErr || text != "exit code 3\nbad key "+vault.Mark("Stripe test")+"\n" {
 		t.Fatalf("failure: %v %q", isErr, text)
 	}
 }
