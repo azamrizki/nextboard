@@ -100,7 +100,7 @@ test('what the header has no room for is in its menu', async ({ page, hub }, inf
   await page.goto(`/p/${p.id}`);
   await page.getByRole('button', { name: 'More', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'More' });
-  for (const item of ['Projects', 'Memory', 'Machines', 'Devices', 'Settings', 'About this hub', 'Log out']) await expect(menu.getByRole('menuitem', { name: item })).toBeVisible();
+  for (const item of ['Projects', 'Memory', 'Machines', 'Devices', 'Settings', 'About this hub', 'Log out']) await expect(menu.getByRole('menuitem', { name: new RegExp(`^${item}`) })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'About this hub' }).click();
   await expect(page.getByRole('dialog', { name: 'About this hub' })).toBeVisible();
 });

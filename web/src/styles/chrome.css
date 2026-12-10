@@ -2630,3 +2630,208 @@ textarea.control.prose {
   min-width: var(--h-header-chip);
   justify-content: center;
 }
+
+/* =========================================================================
+   The header as it narrows (DESIGN.md §3.4): by the bar's own width, the window less its margins
+   (1576 and 1176 px of bar are a window of 1600 and 1200). Labels give way first, numbers never:
+   each control keeps its full name in its aria-label and tooltip. Under 876 px AppHeader.tsx
+   moves the workspace tabs into one switcher and This PC, usage and the vault into "…".
+   ========================================================================= */
+.app-header {
+  container: app-header / inline-size;
+}
+.live-chip-icon {
+  display: none;
+}
+@container app-header (max-width: 1575px) {
+  .app-header :is(.asst-trigger-tag, .asst-trigger-kbd, .usage-pill-name) {
+    display: none;
+  }
+}
+/* a tablet: icons and numbers; the assistant its orb, the workspaces a little narrower */
+@container app-header (max-width: 1175px) {
+  .app-header .asst-trigger {
+    width: var(--h-control-sm);
+    padding: 0;
+    justify-content: center;
+  }
+  .app-header
+    :is(
+      .asst-trigger-label,
+      .needs-chip-label,
+      .needs-chip-kbd,
+      .live-chip-label,
+      .live-chip-sub,
+      .host-pill-temp,
+      .usage-pill-reset,
+      .board-views-label,
+      .build-label
+    ) {
+    display: none;
+  }
+  .app-header .usage-pill:has(.usage-pill-pct) .agent-mark {
+    display: none;
+  }
+  /* the bars say a good connection; the milliseconds come back when it is not */
+  .app-header .conn-chip.is-live:not(.lvl-fair, .lvl-poor) .conn-text {
+    display: none;
+  }
+  .app-header .needs-chip {
+    padding: 0 var(--s-3);
+  }
+  .app-header .ws-tab-btn {
+    max-width: 120px;
+  }
+  .app-header .ws-rename {
+    width: 120px;
+  }
+}
+@container app-header (max-width: 875px) {
+  .app-header .app-nav .nav-label,
+  .app-header:not(.in-project) .brand-name {
+    display: none;
+  }
+}
+/* narrow: the project and its workspace on one button ("Shop API / Main") */
+.app-header .phone-switch.is-inline {
+  flex: 0 1 auto;
+  max-width: 260px;
+  background: var(--surface-hover);
+}
+.app-header .phone-switch.is-inline .editor-switch-meta {
+  flex: 0 1 auto;
+}
+/* a phone: icons with their numbers as badges */
+:root[data-layout='phone'] .app-header :is(.needs-chip, .live-chip) {
+  position: relative;
+  justify-content: center;
+  width: var(--h-header-chip);
+  min-width: var(--h-header-chip);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+:root[data-layout='phone'] .app-header :is(.needs-chip, .live-chip):hover {
+  background: var(--surface-hover);
+}
+:root[data-layout='phone'] .app-header .live-chip .dot {
+  display: none;
+}
+:root[data-layout='phone'] .app-header .live-chip-icon {
+  display: block;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  color: var(--viz-1);
+}
+:root[data-layout='phone'] .app-header :is(.needs-chip-n, .live-chip-count .tabular) {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  line-height: 16px;
+  text-align: center;
+}
+:root[data-layout='phone'] .app-header .needs-chip-n {
+  background: var(--c-warning);
+  color: var(--text-on-warning);
+}
+:root[data-layout='phone'] .app-header .live-chip-count .tabular {
+  background: var(--surface-active);
+  color: var(--text);
+}
+:root[data-layout='phone'] .app-header .live-chip.has-active .live-chip-count .tabular {
+  background: var(--viz-1);
+  color: var(--text-on-primary);
+}
+/* the "…" menu's boxes: This PC, usage, the connection */
+.menu-heading:has(> .more-stats) {
+  padding: 0 0 var(--s-1);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.more-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+}
+.menu-item.more-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  height: auto;
+  min-width: 88px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-hover);
+  white-space: nowrap;
+}
+.menu-item.more-stat:hover,
+.menu-item.more-stat:focus-visible {
+  background: var(--surface-active);
+}
+.more-stat-k,
+.more-stat-d {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  color: var(--text-3);
+}
+.more-stat-v {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.more-stat-v small {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  color: var(--text-3);
+}
+.more-stat.lvl-warn .more-stat-v,
+.more-stat.lvl-hot .more-stat-v {
+  color: var(--host-level);
+}
+.more-stat.is-usage .more-stat-v {
+  color: var(--usage-accent);
+}
+.more-stat.is-usage.lvl-warn {
+  --usage-accent: var(--c-warning);
+}
+.more-stat.is-usage.lvl-high {
+  --usage-accent: var(--c-danger-300);
+}
+.more-stat.is-conn {
+  --net-level: var(--c-success);
+}
+.more-stat.is-conn.lvl-fair {
+  --net-level: var(--c-warning);
+}
+.more-stat.is-conn.lvl-poor {
+  --net-level: var(--c-danger-300);
+}
+
+/* the Code view's bar gives way the same, by the window */
+@media (max-width: 1599px) {
+  .cv-bar :is(.asst-trigger-tag, .asst-trigger-kbd, .usage-pill-name) {
+    display: none;
+  }
+}
+@media (max-width: 1199px) {
+  .cv-bar .asst-trigger:not(.is-compact) {
+    width: var(--h-control-sm);
+    padding: 0;
+    justify-content: center;
+  }
+  .cv-bar :is(.asst-trigger-label, .needs-chip-label, .needs-chip-kbd, .live-chip-label, .live-chip-sub, .host-pill-temp) {
+    display: none;
+  }
+}

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { PORT } from './playwright.config';
 import { expect, test, type Hub } from './hub';
-import { MASTER, openVault } from './vault';
+import { MASTER, openCredentials, openVault } from './vault';
 
 // A card and an identity filled into a page in a browser tile, only when picked. The page says
 // what it wants by autocomplete for some fields and by name or label for others, and hides one
@@ -57,7 +57,7 @@ test('a card and an identity fill a page in a browser tile', async ({ page, hub 
   await expect(frame.locator('#ccnum')).toBeVisible({ timeout: 20_000 });
 
   // the items, made in the vault window
-  await page.locator('.vault-button').click();
+  await openCredentials(page);
   await openVault(page);
   const tag = p.id.slice(-4);
   await newItem(page, hub, 'Card', { Name: `Visa ${tag}`, 'Cardholder name': 'Ana Putri', Brand: 'Visa', Number: '4111 1111 1111 1111', 'Security code': '123', 'Expiry month': '7', 'Expiry year': '2028' });
@@ -108,7 +108,7 @@ test('passwords are checked against breaches only when asked', async ({ page, hu
     await route.fulfill({ status: 200, body: [...lines, '00000000000000000000000000000000000:0'].join('\r\n') });
   });
   await page.goto('/');
-  await page.locator('.vault-button').click();
+  await openCredentials(page);
   await openVault(page);
   const tag = p.id.slice(-4);
   await newItem(page, hub, 'Login', { Name: `Old forum ${tag}`, Password: leaked });
@@ -145,7 +145,7 @@ test('a passkey opens the vault', async ({ page }) => {
   await page.goto(`http://localhost:${PORT}/`);
   await page.getByLabel('Admin password').fill('rahasia123');
   await page.getByRole('button', { name: 'Log in' }).click();
-  await page.locator('.vault-button').click();
+  await openCredentials(page);
   await openVault(page);
   const win = page.getByRole('dialog', { name: 'Credentials', exact: true });
   await win.getByRole('button', { name: 'Vault actions' }).click();

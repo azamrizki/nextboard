@@ -11,21 +11,38 @@ import { untilShort } from './format';
 import { useHeadlineUsage } from './headline';
 import { usageAgentOn, usageLevel, usageUi, useUsageOpen, useUsagePrefs } from './prefs';
 
-const UsagePopover = lazy(() => import('./UsagePopover'));
+export const UsagePopover = lazy(() => import('./UsagePopover'));
 
-export function UsagePill({ machineId }: { machineId: string }) {
-  const open = useUsageOpen();
+/** Agent CLIs always run on This PC (servers are reached through the hub's tools), so their usage is read there, whatever machine the project's parts are on. */
+export const USAGE_MACHINE = 'local';
+
+/** Automatic checks (opt-in): when a board opens, if the last check is older than 3 min. */
+export function useUsageAutoCheck(machineId: string, enabled: string[]) {
   const prefs = useUsagePrefs();
-  const settings = useEffectiveSettings();
-  const ref = useRef<HTMLButtonElement>(null);
-  const { agent, name, enabled, top, none } = useHeadlineUsage(machineId);
   const on = enabled.join();
-
-  // automatic checks (opt-in): when a board opens, if the last check is older than 3 min
   useEffect(() => {
     if (!prefs.auto || !on) return;
     for (const a of on.split(',')) void checkUsage({ machineId, agent: a, maxAgeSec: 180, trigger: 'background' }).catch(() => undefined);
   }, [machineId, prefs.auto, on]);
+}
+
+/** Opens the usage popover, asking for a report (a cached one under 30 s old is reused); closes it when open. */
+export function toggleUsage(machineId: string, agent: string, settings: ReturnType<typeof useEffectiveSettings>) {
+  if (usageUi.get()) {
+    usageUi.set(false);
+    return;
+  }
+  usageUi.set(true);
+  // clicking is the user asking: check (reusing a report under 30 s old)
+  if (usageAgentOn(settings, agent)) void checkUsage({ machineId, agent, maxAgeSec: 30, trigger: 'user' }).catch(() => undefined);
+}
+
+export function UsagePill({ machineId }: { machineId: string }) {
+  const open = useUsageOpen();
+  const settings = useEffectiveSettings();
+  const ref = useRef<HTMLButtonElement>(null);
+  const { agent, name, enabled, top, none } = useHeadlineUsage(machineId);
+  useUsageAutoCheck(machineId, enabled);
 
   // the current session's window, as the CLI's own /usage leads with it
   const level = top ? usageLevel(top.usedPct) : 'ok';
@@ -40,15 +57,7 @@ export function UsagePill({ machineId }: { machineId: string }) {
   }, [top?.resetsAt]);
   const left = untilShort(top?.resetsAt, now);
 
-  const toggle = () => {
-    if (open) {
-      usageUi.set(false);
-      return;
-    }
-    usageUi.set(true);
-    // clicking is the user asking: check (reusing a report under 30 s old)
-    if (usageAgentOn(settings, agent)) void checkUsage({ machineId, agent, maxAgeSec: 30, trigger: 'user' }).catch(() => undefined);
-  };
+  const toggle = () => toggleUsage(machineId, agent, settings);
 
   // nothing to show usage of: both CLIs are turned off in Settings › Agents
   if (none) return null;

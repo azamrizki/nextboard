@@ -1,8 +1,8 @@
 import { expect, test } from './hub';
 
 // This PC's resources (docs/API.md, Host resources): the header pill and its details on a
-// desktop and a tablet held sideways, the ring and a sheet on a tablet upright, the "…" menu and
-// a sheet on a phone; the Machines page, the Code view's status line and the This PC card.
+// desktop and a tablet held sideways, the "…" menu and a sheet on a tablet upright and a phone;
+// the Machines page, the Code view's status line and the This PC card.
 // The hub reads this machine for real: the numbers are whatever it has.
 
 test("This PC's resources where each layout shows them", async ({ page, hub }, info) => {
@@ -11,20 +11,16 @@ test("This PC's resources where each layout shows them", async ({ page, hub }, i
   await page.goto('/');
   const pill = page.locator('.app-header .host-pill');
 
-  if (n === 'phone') {
-    // a phone's header has no room: This PC is in its "…"
+  if (n === 'phone' || n === 'tablet-portrait') {
+    // a phone's header, or a tablet's upright, has no room: This PC is in its "…"
+    await expect(page.locator('.app-header')).toBeVisible();
     await expect(pill).toHaveCount(0);
     await page.getByRole('button', { name: 'More' }).first().click();
-    await page.getByRole('menuitem', { name: /^This PC/ }).click();
+    await page.getByRole('menuitem', { name: /^This PC.*Open This PC$/ }).click();
   } else {
     await expect(pill).toBeVisible({ timeout: 15_000 });
     await expect(pill).toHaveAccessibleName(/^This PC.*CPU \d+%, memory \d+%.*Open This PC$/);
-    if (n === 'tablet-portrait') {
-      // upright: the ring alone
-      await expect(pill.locator('.host-pill-num').first()).toBeHidden();
-    } else {
-      await expect(pill.locator('.host-pill-num').first()).toHaveText(/^\d+%$/);
-    }
+    await expect(pill.locator('.host-pill-num').first()).toHaveText(/^\d+%$/);
     await pill.click();
   }
 

@@ -22,7 +22,7 @@ export function NeedsYouChip() {
       title={`${first.handle ? `@${first.handle}` : first.name}${first.activity ? `: ${first.activity}` : ''} · ${key} jumps to the next`}
     >
       <Icon name="bell" />
-      <span className="tabular">{n}</span>
+      <span className="tabular needs-chip-n">{n}</span>
       <span className="needs-chip-label">{n === 1 ? 'needs you' : 'need you'}</span>
       <kbd className="needs-chip-kbd" aria-hidden="true">
         {key}

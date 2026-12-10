@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test, type Hub } from './hub';
 import { quickAction } from './quick';
-import { openVault } from './vault';
+import { openCredentials, openVault } from './vault';
 
 // The whole web on every screen (DESIGN.md §3.0): every page, every settings pane, the dialogs
 // and every card shown on its own fit the screen, with nothing run off its side. layout.spec.ts
@@ -150,7 +150,7 @@ test('the dialogs fit the screen', async ({ page, hub }, info) => {
   await page.getByRole('dialog', { name: 'Add project' }).getByRole('button', { name: 'Add a part' }).click();
   await check('add-project-parts');
 
-  await page.getByRole('button', { name: /^Credentials/ }).first().click();
+  await openCredentials(page);
   await check('vault');
 
   if (info.project.name === 'light' || info.project.name === 'dark') {
@@ -200,7 +200,7 @@ test('the dialogs fit the screen', async ({ page, hub }, info) => {
   await expect(page.locator('.select-bar')).toHaveCount(0);
 
   await page.goto(`/p/${p.id}/w/${p.wid}`);
-  await page.getByRole('button', { name: /^Credentials/ }).first().click();
+  await openCredentials(page);
   await check('vault-in-project');
   expect(found).toEqual([]);
 });
@@ -368,7 +368,7 @@ test('the workbench views, tile controls and passkey dialogs fit the screen', as
 
   // the passkey dialogs
   await page.goto('/');
-  await page.locator('.vault-button').click();
+  await openCredentials(page);
   const win = page.getByRole('dialog', { name: 'Credentials', exact: true });
   await expect(win).toBeVisible();
   await openVault(page);

@@ -34,7 +34,7 @@ const MB = (n: number) => `${Math.round(n / 2 ** 20)} MB`;
 
 const DOT: Record<NetLevel, string> = { good: 'dot-success', fair: 'dot-warning', poor: 'dot-danger', none: 'dot-grey' };
 
-function Bars({ n }: { n: number }) {
+export function Bars({ n }: { n: number }) {
   return (
     <span className="net-bars" aria-hidden="true">
       {[1, 2, 3, 4].map((i) => (
@@ -197,6 +197,15 @@ export function ConnPanel({ head = true }: { head?: boolean }) {
   );
 }
 
+/** The details as a sheet (a phone, a tablet upright; a phone's "…" menu). */
+export function ConnSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="Connection to the hub" icon="activity" onClose={onClose} size="md" className="net-sheet">
+      <ConnPanel head={false} />
+    </Modal>
+  );
+}
+
 /** The chip in the header and the Code view's top bar. */
 export function ConnChip() {
   const connected = useEventsConnected();
@@ -235,9 +244,7 @@ export function ConnChip() {
       </button>
       {open &&
         (sheet ? (
-          <Modal title="Connection to the hub" icon="activity" onClose={close} size="md" className="net-sheet">
-            <ConnPanel head={false} />
-          </Modal>
+          <ConnSheet onClose={close} />
         ) : (
           <Popover anchor={ref} onClose={close} label="Connection to the hub" className="net-popover" width={420}>
             <ConnPanel />

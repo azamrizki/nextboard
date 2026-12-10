@@ -17,3 +17,14 @@ export async function openVault(page: Page) {
   } else await unlock.click();
   await expect(page.getByRole('button', { name: 'Lock the vault' })).toBeVisible();
 }
+
+/** Opens the Credentials window from the header: its key, or "…" where a narrow header moved it there. */
+export async function openCredentials(page: Page) {
+  await expect(page.locator('.app-header')).toBeVisible();
+  const key = page.locator('.app-header .vault-button');
+  if (await key.isVisible()) await key.click();
+  else {
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Credentials' }).click();
+  }
+}

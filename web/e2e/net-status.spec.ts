@@ -10,7 +10,9 @@ test('the header shows the round trip to the hub, and its details run a speed te
   test.setTimeout(90_000);
   const n = info.project.name;
   await page.goto('/');
-  const chip = page.locator('.app-header .conn-chip');
+  // a phone's header has no room: the connection is a box in its "…"
+  if (n === 'phone') await page.getByRole('button', { name: 'More', exact: true }).click();
+  const chip = n === 'phone' ? page.getByRole('menuitem', { name: /^Live updates/ }) : page.locator('.app-header .conn-chip');
 
   // a ping goes out as soon as the live connection opens
   await expect(chip.locator('.net-bars')).toBeVisible({ timeout: 15_000 });

@@ -579,8 +579,8 @@ export function WorkspaceTabs({ project, activeId }: { project: Project; activeI
   );
 }
 
-/** Phones: one button for the project and its workspace, and one menu for both. */
-export function PhoneSwitcher({ project, activeId }: { project: Project; activeId?: string }) {
+/** Phones: one button for the project and its workspace, and one menu for both. inline: on one row ("Shop API / Main"), as a narrow header has it. */
+export function PhoneSwitcher({ project, activeId, inline }: { project: Project; activeId?: string; inline?: boolean }) {
   const ws = useWorkspaceActions(project, activeId);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renamingId, setRenaming] = useState<string | null>(null);
@@ -616,20 +616,31 @@ export function PhoneSwitcher({ project, activeId }: { project: Project; activeI
       <button
         ref={ref}
         type="button"
-        className="project-switch phone-switch"
+        className={`project-switch phone-switch ${inline ? 'is-inline' : ''}`}
         aria-haspopup="menu"
         aria-expanded={!!menu}
         aria-label={`Project ${project.name}${active ? `, workspace ${active.name}` : ''}. Switch`}
+        title={`${project.name}${active ? ` / ${active.name}` : ''}`}
         onClick={() => {
           const r = ref.current!.getBoundingClientRect();
           setMenu(menu ? null : { x: r.left, y: r.bottom + 6 });
         }}
       >
-        <Icon name="folder" />
-        <span className="phone-switch-text">
-          <span className="truncate">{project.name}</span>
-          {active && <span className="phone-switch-ws truncate">{active.name}</span>}
-        </span>
+        {inline ? (
+          <>
+            <ProjectIcon project={project} className="editor-switch-icon" />
+            <span className="truncate">{project.name}</span>
+            {active && <span className="editor-switch-meta truncate">/ {active.name}</span>}
+          </>
+        ) : (
+          <>
+            <Icon name="folder" />
+            <span className="phone-switch-text">
+              <span className="truncate">{project.name}</span>
+              {active && <span className="phone-switch-ws truncate">{active.name}</span>}
+            </span>
+          </>
+        )}
         <Icon name="chevronDown" className="chev" />
       </button>
       {menu && <SwitchMenu x={menu.x} y={menu.y} project={project} first={first} onClose={() => setMenu(null)} onCloseAll={() => setClosingAll(true)} />}

@@ -280,7 +280,7 @@ function CodeViewBar({ project, bar, board, onBoard }: { project: Project; bar: 
         </>
       )}
       <AssistantButton compact={phone} />
-      <MoreMenu project={project} avatar={!phone} />
+      <MoreMenu project={project} avatar={!phone} moved={phone ? ['host', 'usage', 'conn'] : undefined} />
     </header>
   );
 }

@@ -4,13 +4,18 @@
 //            connection, then the vault key, Settings, theme, the build label (About) and Log out
 //   tablet   the same bar on one row, with the vault key and the build label, and Settings,
 //            theme, About and Log out (and, inside a project, the other pages) in a "…" menu
-//   phone    a bar along the top edge, one row, and outside a project a tab bar along the bottom
+//   phone    a bar along the top edge, one row, and outside a project a tab bar along the bottom;
+//            icons with number badges, This PC, usage, the connection and the vault in "…"
+//
+// The bar gives way as it narrows (the header's own width, chrome.css): under 1600 px of window the
+// assistant's tag and key, under 1200 the chips' labels (icons and numbers stay), and under 900
+// (NARROW) the workspace tabs become one switcher and This PC, usage and the vault move into "…".
 //
 // Inside a project the navigation gives way to the project switcher and the workspace tabs (a
 // phone has one switcher for both). The key button opens the vault on any page, with no
 // Credentials card needed.
 
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { AssistantButton } from '../assistant/AssistantButton';
 import { useAuth } from '../auth';
 import { useLayout } from '../lib/layout';
@@ -22,17 +27,14 @@ import { HubInfoButton } from './HubInfo';
 import { openCode } from '../home/OpenChoice';
 import { Icon, type IconName } from './Icon';
 import { LiveChip } from './LiveChip';
-import { MoreMenu } from './MoreMenu';
+import { MoreMenu, type Moved } from './MoreMenu';
 import { NeedsYouChip } from './NeedsYouChip';
 import { PhoneSwitcher, ProjectSwitcher, WorkspaceTabs } from './ProjectBar';
 import { TabBar } from './TabBar';
 import { memoryLinkIntent } from '../memory/preload';
 import { HostPill } from '../host/HostPill';
-import { UsagePill } from '../usage/UsagePill';
+import { USAGE_MACHINE, UsagePill } from '../usage/UsagePill';
 import { useVaultStatus } from '../vault/store';
-
-/** Agent CLIs always run on This PC (servers are reached through the hub's tools), so their usage is read there, whatever machine the project's parts are on. */
-const USAGE_MACHINE = 'local';
 
 // The vault's screens load, and the vault with them, when the window is first opened.
 const VaultWindow = lazy(() => import('../vault/Window').then((m) => ({ default: m.VaultWindow })));
@@ -89,6 +91,25 @@ function VaultButton() {
   );
 }
 
+/** The header under this width (a window under 900 px, less the bar's margins) is narrow. */
+const NARROW = 876;
+const PHONE_MOVED: Moved[] = ['host', 'usage', 'conn', 'vault', 'code'];
+const NARROW_MOVED: Moved[] = ['host', 'usage', 'vault'];
+
+/** Whether the header is narrow, by its own width; measured before it paints. */
+function useNarrow(el: HTMLElement | null): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW + 24);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const measure = () => setNarrow(el.getBoundingClientRect().width < NARROW);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return narrow;
+}
+
 function PhoneHeader({ project, workspaceId }: AppHeaderProps) {
   return (
     <>
@@ -110,12 +131,9 @@ function PhoneHeader({ project, workspaceId }: AppHeaderProps) {
         </div>
         <div className="header-right">
           <AssistantButton compact />
-          <UsagePill machineId={USAGE_MACHINE} />
           <NeedsYouChip />
           <LiveChip />
-          <ConnStatus />
-          <VaultButton />
-          <MoreMenu project={project} />
+          <MoreMenu project={project} moved={PHONE_MOVED} />
         </div>
       </header>
       {!project && <TabBar />}
@@ -127,13 +145,16 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
   const { hub } = useAuth();
   const { layout } = useLayout();
   const page = parseRoute(usePath()).page;
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const narrow = useNarrow(el);
   const inProject = !!project;
 
   if (layout === 'phone') return <PhoneHeader project={project} workspaceId={workspaceId} />;
   const desktop = layout === 'desktop';
+  const moved = narrow ? NARROW_MOVED : undefined;
 
   return (
-    <header className={`app-header ${inProject ? 'in-project' : ''}`}>
+    <header ref={setEl} className={`app-header ${inProject ? 'in-project' : ''}`}>
       <div className="brand">
         {inProject ? (
           <Link to="/" className="brand-link" aria-label="All projects" title="All projects">
@@ -150,21 +171,24 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
             )}
           </>
         )}
-        {project && <ProjectSwitcher project={project} />}
+        {/* narrow: the project and its workspace on one switcher, as a phone has it */}
+        {project && (narrow ? <PhoneSwitcher project={project} activeId={workspaceId} inline /> : <ProjectSwitcher project={project} />)}
       </div>
 
       {project ? (
         <>
-          <nav className="app-tabs" aria-label="Workspaces">
-            <WorkspaceTabs project={project} activeId={workspaceId} />
-          </nav>
+          {!narrow && (
+            <nav className="app-tabs" aria-label="Workspaces">
+              <WorkspaceTabs project={project} activeId={workspaceId} />
+            </nav>
+          )}
           {/* Board | Code, as the Code view's bar has it: this page is the board */}
           <div className="segmented sm board-views" role="group" aria-label="View">
             <span className="segmented-item" aria-current="page" title="Board view">
               <Icon name="grid" />
               <span className="board-views-label">Board</span>
             </span>
-            <button type="button" className="segmented-item" title="Open this project in the Code view" onClick={() => openCode(project)}>
+            <button type="button" className="segmented-item" aria-label="Code" title="Open this project in the Code view" onClick={() => openCode(project)}>
               <Icon name="code" />
               <span className="board-views-label">Code</span>
             </button>
@@ -185,13 +209,13 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
 
       <div className="header-right">
         <AssistantButton />
-        <HostPill />
-        <UsagePill machineId={USAGE_MACHINE} />
+        {!narrow && <HostPill />}
+        {!narrow && <UsagePill machineId={USAGE_MACHINE} />}
         <NeedsYouChip />
         <LiveChip />
         <ConnStatus />
         <div className="header-actions">
-          <VaultButton />
+          {!narrow && <VaultButton />}
           {desktop ? (
             <>
               <Link
@@ -205,12 +229,12 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
               </Link>
               <HubInfoButton />
               {/* the islands header: the rest (pages, theme, About, Log out) behind the hub's avatar */}
-              <MoreMenu project={project} avatar />
+              <MoreMenu project={project} avatar moved={moved} />
             </>
           ) : (
             <>
               <HubInfoButton />
-              <MoreMenu project={project} />
+              <MoreMenu project={project} moved={moved} />
             </>
           )}
         </div>

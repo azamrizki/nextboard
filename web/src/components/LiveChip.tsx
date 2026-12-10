@@ -78,6 +78,7 @@ export function LiveChip() {
         title={summary.length ? summary.join(' · ') : 'No consoles open'}
         onClick={() => setOpen((o) => !o)}
       >
+        <Icon name="activity" className="live-chip-icon" />
         <span className={`dot ${active ? 'dot-working' : 'dot-grey'}`} aria-hidden="true" />
         <span className="live-chip-count">
           <span className="tabular">{active}</span>
