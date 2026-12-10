@@ -13,12 +13,12 @@ type Starter struct {
 
 var starterList = []Starter{
 	{Name: "commit-message", Title: "Commit message", ArgumentHint: "[scope]",
-		Description: "Write a concise commit message for the staged changes. Use when the user asks for a commit message or to commit.",
-		Body: `Look at the staged changes (git diff --staged; if nothing is staged, git diff) and write a commit message:
+		Description: "Write a Conventional Commits 1.0.0 message for the staged changes. Use when the user asks for a commit message or to commit.",
+		Body: `Look at the staged changes (git diff --staged; if nothing is staged, git diff) and write a commit message in Conventional Commits 1.0.0 form (https://www.conventionalcommits.org/en/v1.0.0/):
 
-1. A subject line of at most 72 characters in the imperative mood ("Add …", "Fix …"), with the scope from $ARGUMENTS when given.
-2. A blank line, then a short body explaining what changed and why, wrapped at 72 characters.
-3. Mention breaking changes explicitly.
+1. A header "<type>(<scope>): <description>" of at most 72 characters. type is feat (a new capability), fix (a bug fix), docs, style, refactor, perf, test, build, ci, chore or revert; the scope is $ARGUMENTS when given, otherwise one short lower-case noun for the part changed, or none; the description is imperative, lower case, without a trailing period.
+2. A blank line, then a short body saying why, wrapped at 72 characters.
+3. A breaking change gets "!" before the colon and a "BREAKING CHANGE: <what breaks, what to do>" footer.
 
 Do not commit unless the user asks you to.`},
 	{Name: "pr-summary", Title: "Pull request summary", ArgumentHint: "[base branch]",

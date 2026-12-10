@@ -366,7 +366,7 @@ A project holds up to eight named parts, each a folder on This PC or on an SSH m
 
 Capabilities and limits per agent: [API-agents.md](docs/API-agents.md).
 
-**Also included:** Documents (to PDF) and Diagrams studios, a Markdown vault with a link graph, a skills manager, MCP servers set up once for Claude Code, Codex and OpenCode, usage and token charts, This PC's CPU, memory, GPU and temperatures in the header, the round trip to the hub with a speed test on demand, voice input, and light and dark themes.
+**Also included:** Documents (to PDF) and Diagrams studios, a Markdown vault with a link graph, a skills manager, skills and MCP servers set up once for Claude Code, Codex, OpenCode and NextCode (with a built-in Conventional Commits skill that the commit boxes follow), usage and token charts, This PC's CPU, memory, GPU and temperatures in the header, the round trip to the hub with a speed test on demand, voice input, and light and dark themes.
 
 <sub>The screenshots and video come from a demo hub with made-up projects and scripted agents. Recreate them with `make demo` ([web/demo](web/demo)).</sub>
 

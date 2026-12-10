@@ -272,6 +272,7 @@ func New(opts Options) (_ *Server, err error) {
 	s.wire()
 	s.setupOrchestration()
 	s.setupGitPreview()
+	s.setupHubSkills()
 	// review is keyed <project>~<part> for every part (v0.9.0-beta.2): the first part's data
 	// moves from review/<project> before review starts
 	if n := migrateReviewKeys(s.st.Path("review"), s.projects.ListAll()); n > 0 {

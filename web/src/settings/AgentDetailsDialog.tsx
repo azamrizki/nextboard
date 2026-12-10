@@ -10,6 +10,7 @@ import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import type { Agent, Machine } from '../lib/types';
 import { useMachines } from '../store';
+import { AgentSkills } from './AgentSkills';
 
 const LIVE: Record<string, string> = {
   'claude-hooks': 'Hooks passed per launch (--settings)',
@@ -44,6 +45,7 @@ export function AgentDetailsDialog({ agent, onClose }: { agent: Agent; onClose: 
           <dt>Login profiles</dt>
           <dd>{supportsProfiles(agent) ? <span className="mono">{agent.profileEnv}</span> : 'Not supported'}</dd>
         </dl>
+        {agent.kind === 'agent' && agent.command !== '$SHELL' && <AgentSkills agent={agent} />}
         {agent.kind === 'agent' && agent.command !== '$SHELL' && (
           <section className="form-section" aria-labelledby="paths-title">
             <h3 className="section-title" id="paths-title">

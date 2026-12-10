@@ -1,7 +1,8 @@
 // Settings › NextCode: what NextCode brings to every conversation, whichever account runs it
 // (docs/API-agents.md §30, Clean NextCode). Nothing of a CLI's own setup or an account's goes in
 // (its settings, connectors, skills, plugins, instructions files); NextCode has its own:
-//   - Skills: SKILL.md files the system prompt lists, which the agent reads when a task matches;
+//   - Skills: SKILL.md files the system prompt lists, which the agent reads when a task matches
+//     (kept in Settings › Skills, SkillsPane.tsx);
 //   - Memory: notes kept across conversations, global and per project, which it keeps itself;
 //   - MCP servers: those of the hub's (Settings › MCP servers) that NextCode gets.
 
@@ -21,78 +22,22 @@ import { useProjects } from '../store';
 /** What a skill's name may be (the hub's rule). */
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-export function SkillsCard() {
-  const [skills, setSkills] = useState<NcSkill[] | null>(null);
-  const [editing, setEditing] = useState<NcSkill | 'new' | null>(null);
-  const load = useCallback(() => {
-    kitApi
-      .skills()
-      .then((r) => setSkills(r.items))
-      .catch((err) => toast.error(`Could not read NextCode's skills: ${errorMessage(err)}`));
-  }, []);
-  useEffect(load, [load]);
-  const remove = async (s: NcSkill) => {
-    try {
-      await kitApi.deleteSkill(s.name);
-      load();
-    } catch (err) {
-      toast.error(`Could not remove ${s.name}: ${errorMessage(err)}`);
-    }
-  };
+/** NextCode's skills are kept in Settings › Skills, with the built-in ones and who gets which. */
+export function SkillsLinkCard() {
   return (
     <section className="card settings-card" aria-labelledby="nc-skills">
-      <div className="settings-card-head">
-        <h3 id="nc-skills" className="section-title">
-          Skills
-        </h3>
-        <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>
-          Add skill
-        </Button>
-      </div>
+      <h3 id="nc-skills" className="section-title">
+        Skills
+      </h3>
       <p className="setting-hint">
-        NextCode’s own skills, on every account: how to do a kind of task (a release check, the house style). Every conversation is told their names and when to use them, and reads one
-        when a task matches it. The skills of a login or a CLI never come along.
+        NextCode’s skills, on every account: how to do a kind of task. Your own and NextBoard’s built-in ones (such as conventional-commits) are kept in{' '}
+        <Link to="/settings/skills">Settings › Skills</Link>, where you choose which agent gets each. The skills of a login or a CLI never come along.
       </p>
-      {skills === null ? (
-        <div className="list-msg" role="status">
-          <span className="spinner" aria-hidden="true" /> Loading…
-        </div>
-      ) : skills.length === 0 ? (
-        <div className="list-msg">No skill yet.</div>
-      ) : (
-        <ul className="nc-accounts" aria-label="NextCode’s skills">
-          {skills.map((s) => (
-            <li key={s.name} className="nc-account">
-              <Icon name="sparkle" />
-              <span className="nc-account-text">
-                <span className="nc-account-name mono">{s.name}</span>
-                <span className="nc-account-detail">{s.description}</span>
-              </span>
-              <span className="nc-account-actions">
-                <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>
-                  Edit
-                </Button>
-                <Button size="sm" variant="danger-ghost" iconOnly icon="trash" aria-label={`Remove the skill ${s.name}`} onClick={() => void remove(s)} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {editing && (
-        <SkillDialog
-          skill={editing === 'new' ? null : editing}
-          taken={(skills ?? []).map((s) => s.name)}
-          onClose={(saved) => {
-            setEditing(null);
-            if (saved) load();
-          }}
-        />
-      )}
     </section>
   );
 }
 
-function SkillDialog({ skill, taken, onClose }: { skill: NcSkill | null; taken: string[]; onClose: (saved: boolean) => void }) {
+export function SkillDialog({ skill, taken, onClose }: { skill: NcSkill | null; taken: string[]; onClose: (saved: boolean) => void }) {
   const [name, setName] = useState(skill?.name ?? '');
   const [description, setDescription] = useState(skill?.description ?? '');
   const [body, setBody] = useState('');

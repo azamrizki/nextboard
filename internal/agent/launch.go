@@ -87,6 +87,10 @@ type LaunchContext struct {
 	// TrustDir: WorkDir is a folder the hub made, which the CLI may trust without asking (Codex:
 	// a trusted project for this launch). "" = none.
 	TrustDir string
+	// SkillsDir is the hub's folder of the skills this console gets (Settings › Skills,
+	// docs/API-agents.md §31), made as a Claude Code plugin: Claude Code loads it with
+	// --plugin-dir, OpenCode may read it; the prompt names the files for the others. "" = none.
+	SkillsDir string
 	// NextCode: a NextCode console (docs/API-agents.md §30, Clean NextCode). The CLI is only the
 	// way to the model: nothing of its own setup goes in (its settings and hooks, its MCP servers
 	// and the account's connectors, its skills, commands, plugins and instructions files), and
@@ -198,6 +202,9 @@ func planContext(a Agent, c *LaunchContext) contextPlan {
 		if c.Prompt != "" {
 			p.args = append(p.args, "--append-system-prompt-file", c.PromptFile)
 		}
+		if c.SkillsDir != "" {
+			p.args = append(p.args, "--plugin-dir", c.SkillsDir)
+		}
 		// The attachments folder and a root's part folders (claudeAddDirs) go in through
 		// --settings as permissions.additionalDirectories, not --add-dir: since 2.1.32x Claude
 		// Code asks "Adding a new directory … Yes, add it" for every --add-dir in every new
@@ -285,6 +292,15 @@ func planContext(a Agent, c *LaunchContext) contextPlan {
 				ext[d] = "allow"
 				ext[strings.TrimSuffix(d, "/")+"/*"] = "allow"
 			}
+			perm["external_directory"] = ext
+		}
+		if c.SkillsDir != "" && !c.Remote {
+			// the hub's skills, which its instructions name: read without asking
+			ext, _ := perm["external_directory"].(map[string]any)
+			if ext == nil {
+				ext = map[string]any{}
+			}
+			ext[strings.TrimSuffix(c.SkillsDir, "/")+"/*"] = "allow"
 			perm["external_directory"] = ext
 		}
 		if c.Remote {

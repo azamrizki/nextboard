@@ -284,6 +284,7 @@ type Settings struct {
 	Host          Host          `json:"host"`
 	Voice         Voice         `json:"voice"`
 	Review        Review        `json:"review"`
+	Skills        Skills        `json:"skills"`
 }
 
 // Defaults returns the document with every default.
@@ -322,6 +323,7 @@ func Defaults() Settings {
 		NextCode: NextCode{PermissionMode: "default", IdleExitMin: 30},
 		Voice:    defaultVoice(),
 		Review:   defaultReview(),
+		Skills:   Skills{Enabled: map[string]bool{}, Agents: map[string]map[string]string{}},
 	}
 }
 
@@ -419,7 +421,7 @@ const maxOnSaveRules = 50
 
 var topLevel = map[string]bool{"schemaVersion": true, "lead": true, "agents": true, "notifications": true, "shortcuts": true, "runner": true,
 	"delivery": true, "commands": true, "memory": true, "previews": true, "git": true, "usage": true, "editor": true,
-	"ui": true, "nextcode": true, "host": true, "voice": true, "review": true}
+	"ui": true, "nextcode": true, "host": true, "voice": true, "review": true, "skills": true}
 
 // Patch applies a JSON Merge Patch and returns the full new document.
 func (s *Store) Patch(patch []byte) (Settings, error) {
@@ -498,6 +500,9 @@ var ErrBadShortcut = errors.New("invalid shortcut")
 
 func validate(s *Settings) error {
 	if err := validateVoice(&s.Voice); err != nil {
+		return err
+	}
+	if err := validateSkills(&s.Skills); err != nil {
 		return err
 	}
 	if !NextCodeModes[s.NextCode.PermissionMode] {

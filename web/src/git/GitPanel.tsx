@@ -18,6 +18,7 @@ import { SegmentedControl } from '../components/form';
 import { Icon } from '../components/Icon';
 import { toast } from '../components/Toast';
 import { formatDateTime, prefs, timeAgo } from '../lib/format';
+import { mod } from '../lib/keys';
 import { projectParts } from '../lib/parts';
 import type { Project, ProjectPart } from '../lib/types';
 import { orchStore } from '../orch/store';
@@ -34,6 +35,7 @@ import { showCommitInEditor, type ShowEditorCard } from './openInEditor';
 import { openPartsFrom, partRef, sumRepos } from './parts';
 import { RepoRows, RepoStat } from './RepoRows';
 import { SUGGEST_LABEL, SUGGEST_LABEL_OFFLINE, suggestCommitMessage } from './suggest';
+import { ConventionalChips, ConventionalLint, useConventionalCommits } from './ConventionalBar';
 import '../styles/workbench.css';
 import '../styles/git-panel.css';
 
@@ -219,6 +221,7 @@ function RepoPanel({ project, part, pref, label, workspaceId, onClose, openEdito
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const conventional = useConventionalCommits();
   const [suggested, setSuggested] = useState('');
   const [suggesting, setSuggesting] = useState(false);
   const [committing, setCommitting] = useState<'' | 'commit' | 'push'>('');
@@ -574,6 +577,7 @@ function RepoPanel({ project, part, pref, label, workspaceId, onClose, openEdito
 
           {files.length > 0 && (
             <div className="git-commit">
+              {conventional && <ConventionalChips message={message} onChange={setMessage} disabled={suggesting} />}
               <div className="git-message">
                 <label className="sr-only" htmlFor={msgId}>
                   Commit message
@@ -587,7 +591,7 @@ function RepoPanel({ project, part, pref, label, workspaceId, onClose, openEdito
                   placeholder={suggesting ? 'Reading the changes…' : suggested ? '' : 'Commit message'}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && message.trim() && checked.length) void commit(st.hasRemote && !st.detached);
+                    if (e.key === 'Enter' && mod(e) && message.trim() && checked.length) void commit(st.hasRemote && !st.detached);
                   }}
                 />
                 <Button
@@ -602,6 +606,7 @@ function RepoPanel({ project, part, pref, label, workspaceId, onClose, openEdito
                   onClick={() => void suggest()}
                 />
               </div>
+              {conventional && !suggesting && <ConventionalLint message={message} onChange={setMessage} />}
               <div className="row-gap wrap">
                 {st.hasRemote && !st.detached && (
                   <Button size="sm" variant="primary" icon="upload" loading={committing === 'push'} disabled={!checked.length || !message.trim() || conflicts || !!committing || running} onClick={() => void commit(true)}>

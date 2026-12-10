@@ -4,7 +4,8 @@
 // points at and the agent reads and changes with its file tools, the same on every engine.
 //
 //   - A skill is <dir>/skills/<name>/SKILL.md: a front matter with its name and description, then
-//     what to do. The prompt lists every skill; the agent reads one when a task matches it.
+//     what to do. The prompt lists the skills that are on for NextCode, these and NextBoard's
+//     built-in ones (Settings › Skills); the agent reads one when a task matches it.
 //   - Memory is <dir>/memory/global.md, and <dir>/memory/<project id>.md for a project: short
 //     notes the agent keeps for later conversations. The prompt carries them.
 package kit
@@ -216,12 +217,13 @@ func (k *Kit) Memories() []MemoryScope {
 	return out
 }
 
-// Prompt is what a conversation is told of the kit: the skills there are, and the memory of the
-// project (projectID, "" = none) and the global one, with how to keep it. It is part of the
-// system prompt, made when the CLI starts.
-func (k *Kit) Prompt(projectID string) string {
+// Prompt is what a conversation is told of the kit: the skills it gets (Settings › Skills: the
+// built-in ones and the owner's that are on for NextCode), and the memory of the project
+// (projectID, "" = none) and the global one, with how to keep it. It is part of the system
+// prompt, made when the CLI starts.
+func (k *Kit) Prompt(projectID string, skills []Skill) string {
 	var b strings.Builder
-	if skills := k.Skills(); len(skills) > 0 {
+	if len(skills) > 0 {
 		b.WriteString("# Skills\nNextCode's skills, for tasks of these kinds. When a task matches one, read its SKILL.md first (with Read) and follow it.\n")
 		for _, s := range skills {
 			fmt.Fprintf(&b, "- %s: %s (%s)\n", s.Name, s.Description, s.Path)

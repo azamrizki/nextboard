@@ -219,6 +219,15 @@ func (s *Server) launchContext(sp session.Spec) (*agent.LaunchContext, error) {
 		}
 		prompt.WriteString(agent.NoCoAuthorRule + "\n")
 	}
+	// Settings › Skills: the built-in skills and the owner's that are on for this CLI
+	if kind := skillKind(a); kind != "" && sp.MachineID == machine.LocalID {
+		if text := s.launchSkills(c, kind); text != "" {
+			if prompt.Len() > 0 {
+				prompt.WriteString("\n")
+			}
+			prompt.WriteString(text)
+		}
+	}
 	if c.Prompt = prompt.String(); c.Prompt != "" {
 		c.PromptFile = s.st.Path("agents", "prompts", sp.ID+".md")
 		if err := os.MkdirAll(filepath.Dir(c.PromptFile), 0o700); err != nil {
@@ -323,8 +332,8 @@ func (s *Server) nextcodeContext(sp session.Spec, a agent.Agent) (*agent.LaunchC
 		c.MCPURL = strings.TrimSuffix(s.hookURL, "/nb/hook") + "/nb/mcp/" + sp.ID
 	}
 	// NextCode's skills and memory: files it reads and keeps with its own tools, on every engine
-	prompt.WriteString("\n" + s.ncKit.Prompt(sp.ProjectID))
-	c.AddDirs = append(c.AddDirs, s.ncKit.SkillsDir(), s.ncKit.MemoryDir())
+	prompt.WriteString("\n" + s.ncKit.Prompt(sp.ProjectID, s.nextcodeSkills()))
+	c.AddDirs = append(c.AddDirs, s.ncKit.SkillsDir(), s.ncKit.MemoryDir(), s.builtinSkillsDir())
 	// its MCP servers: those Settings › NextCode gives it, none of the CLI's or the account's
 	c.MCP, c.MCPEnv = s.nextcodeMCP(sp)
 	c.Prompt = prompt.String()

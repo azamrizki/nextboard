@@ -12,6 +12,8 @@ import { LargeInCommits } from '../../git/LargeInCommits';
 import { RepoRows } from '../../git/RepoRows';
 import { sumRepos } from '../../git/parts';
 import { SUGGEST_LABEL, SUGGEST_LABEL_OFFLINE, suggestCommitMessage } from '../../git/suggest';
+import { ConventionalChips, ConventionalLint, useConventionalCommits } from '../../git/ConventionalBar';
+import { fmt, mod } from '../../lib/keys';
 import { gitApi } from '../api';
 import { studioStore, useStudio, waitJob } from '../store';
 import type { GitFile } from '../types';
@@ -88,6 +90,7 @@ function PartScm({ ws, part, grouped = false }: { ws: Workspace; part: PartServi
   const repos = useStudio((s) => s.gitRepos[part.ref]?.items);
   const useCli = useEffectiveSettings().git?.commitWithRunner !== false;
   const [message, setMessage] = useState('');
+  const conventional = useConventionalCommits();
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
   const [discard, setDiscard] = useState<GitFile | null>(null);
@@ -204,21 +207,23 @@ function PartScm({ ws, part, grouped = false }: { ws: Workspace; part: PartServi
       <RepoRows pid={part.ref} label={`Repositories of ${grouped ? part.name : ws.name}`} className="wb-repo-rows" disabled={!!busy} />
       <LargeInCommits key={target.repo ?? ''} target={target} unpushed={st?.ahead ?? 0} rescan={largeRescan} disabled={!!busy} onStatus={() => void part.refreshGit()} />
       <div className="wb-commit">
+        {conventional && <ConventionalChips message={message} onChange={setMessage} disabled={busy === 'suggest'} />}
         <textarea
           className="control prose"
           rows={Math.max(3, Math.min(12, message.split('\n').length))}
           aria-label="Commit message"
-          placeholder={busy === 'suggest' ? 'Reading the changes…' : `Message (Ctrl+Enter commits${st?.branch ? ` on ${st.branch}` : ''})`}
+          placeholder={busy === 'suggest' ? 'Reading the changes…' : `Message (${fmt('Mod+Enter')} commits${st?.branch ? ` on ${st.branch}` : ''})`}
           value={message}
           readOnly={busy === 'suggest'}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && message.trim() && canCommit) {
+            if (e.key === 'Enter' && mod(e) && message.trim() && canCommit) {
               e.preventDefault();
               void commit(false);
             }
           }}
         />
+        {conventional && busy !== 'suggest' && <ConventionalLint message={message} onChange={setMessage} />}
         <div className="wb-commit-actions">
           <Button size="sm" variant="primary" icon="check" className="grow" loading={busy === 'commit'} disabled={!message.trim() || !canCommit || !!busy} onClick={() => void commit(false)}>
             {hasStaged ? `Commit staged (${staged.length})` : `Commit ${chosen.length ? `(${chosen.length})` : ''}`}

@@ -1,0 +1,211 @@
+/* Conventional Commits in the commit boxes (git/ConventionalBar.tsx) and Settings › Skills
+   (settings/SkillsPane.tsx) */
+
+.cc-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex-wrap: wrap;
+}
+.cc-chips .menu-trigger.cc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: var(--h-control-sm);
+  padding: 0 var(--s-2);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--surface-input);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.cc-chips .menu-trigger.cc-chip.is-set {
+  color: var(--text);
+  border-color: var(--c-primary-300);
+}
+.cc-chips .menu-trigger.cc-chip svg {
+  width: var(--s-3);
+  height: var(--s-3);
+}
+.cc-scope {
+  width: 9ch;
+  flex: 0 0 auto;
+}
+.cc-breaking {
+  height: var(--h-control-sm);
+  padding: 0 var(--s-2);
+  border: var(--hairline) solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.cc-breaking:hover {
+  color: var(--text);
+}
+.cc-breaking.is-on {
+  border-color: var(--tint-danger-border);
+  color: var(--c-danger-300);
+}
+.cc-badge {
+  white-space: nowrap;
+}
+.cc-type-hint {
+  color: var(--text-3);
+  margin-left: var(--s-2);
+}
+.cc-ok {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 0;
+  color: var(--tint-success-text);
+}
+.cc-ok svg {
+  width: var(--s-3);
+  height: var(--s-3);
+}
+.cc-fix {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.cc-fix .mono {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Settings › Skills */
+.skills-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+.skills-toolbar .input-group {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.skills-table {
+  display: flex;
+  flex-direction: column;
+}
+.skill-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: var(--hairline) solid var(--glass-border);
+}
+.skill-row:first-child {
+  border-top: 0;
+}
+.skill-row.is-off .skill-row-name,
+.skill-row.is-off .skill-row-desc {
+  color: var(--text-3);
+}
+.skill-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.skill-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+.skill-row-desc {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+.skill-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: var(--h-badge);
+  padding: 0 var(--s-2);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.skill-agent-chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tint-success-text);
+}
+.skill-agent-chip.is-off {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.skill-agent-chip.is-off::before {
+  background: var(--text-3);
+}
+.skill-agent-chip.is-override {
+  border-color: var(--tint-warning-border);
+}
+.skill-agents-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.skill-agents-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  padding: var(--s-1) var(--s-2);
+}
+.skill-agents-table td {
+  padding: var(--s-2);
+  border-top: var(--hairline) solid var(--glass-border);
+  vertical-align: middle;
+}
+.skill-now-on {
+  color: var(--tint-success-text);
+}
+.skill-now-off {
+  color: var(--text-3);
+}
+.hub-skill-text {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  padding: var(--s-3);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--surface-input);
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .skill-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .skill-row .skill-agents {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}

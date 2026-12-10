@@ -58,14 +58,14 @@ func TestSkillsAndMemory(t *testing.T) {
 		t.Fatalf("too large %v", err)
 	}
 
-	p := k.Prompt("p_abcd1234")
+	p := k.Prompt("p_abcd1234", k.Skills())
 	for _, want := range []string{"# Skills", "- release: How to check a release (" + sk.Path + ")", "## Global", "- answers in Indonesian",
 		"## This project", "- tests: make test", "add a short line to the project's file"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, p)
 		}
 	}
-	if p := New(t.TempDir()).Prompt(""); strings.Contains(p, "# Skills") || strings.Contains(p, "This project") || !strings.Contains(p, "(empty)") {
+	if p := New(t.TempDir()).Prompt("", nil); strings.Contains(p, "# Skills") || strings.Contains(p, "This project") || !strings.Contains(p, "(empty)") {
 		t.Fatalf("an empty kit's prompt:\n%s", p)
 	}
 	// an empty memory removes its file

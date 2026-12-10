@@ -136,6 +136,9 @@ type Service struct {
 	// RunnerAgent picks the runner agent and command for a machine
 	// (settings runner.defaultAgent and agents.paths).
 	RunnerAgent func(machineID string) (agent, command string)
+	// CommitRules is the text of the conventional-commits skill and whether it is on for the
+	// commit-message button (Settings › Skills); nil = the built-in text, on.
+	CommitRules func() (rules string, on bool)
 	// Gh is the GitHub CLI command ("gh"); tests point it at a fake.
 	Gh string
 	// Now is the clock (trash folder names).

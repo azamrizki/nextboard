@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/azamrizki/nextboard/internal/nextcode/kit"
+	"github.com/azamrizki/nextboard/internal/skills/builtin"
 )
 
 func (s *Server) nextcodeKitRoutes(authed func(string, handler)) {
@@ -18,6 +19,7 @@ func (s *Server) nextcodeKitRoutes(authed func(string, handler)) {
 	authed("GET /api/nextcode/memory", s.handleNCMemories)
 	authed("GET /api/nextcode/memory/{scope}", s.handleNCMemory)
 	authed("PUT /api/nextcode/memory/{scope}", s.handleNCMemoryPut)
+	s.hubSkillsRoutes(authed)
 }
 
 func kitErr(w http.ResponseWriter, err error) {
@@ -58,6 +60,10 @@ func (s *Server) handleNCSkillPut(w http.ResponseWriter, r *http.Request, p *pri
 	if !decode(w, r, &req) {
 		return
 	}
+	if _, ok := builtin.Get(r.PathValue("name")); ok {
+		writeErrCode(w, http.StatusConflict, "skill_exists", "a built-in skill has that name: duplicate it to edit a copy")
+		return
+	}
 	sk, err := s.ncKit.PutSkill(r.PathValue("name"), req.Description, req.Body)
 	if err != nil {
 		kitErr(w, err)
@@ -68,9 +74,14 @@ func (s *Server) handleNCSkillPut(w http.ResponseWriter, r *http.Request, p *pri
 }
 
 func (s *Server) handleNCSkillDelete(w http.ResponseWriter, r *http.Request, p *principal) {
-	if err := s.ncKit.DeleteSkill(r.PathValue("name")); err != nil {
+	name := r.PathValue("name")
+	if err := s.ncKit.DeleteSkill(name); err != nil {
 		kitErr(w, err)
 		return
+	}
+	// its settings go with it: a new skill of that name starts on its own
+	if _, ok := builtin.Get(name); !ok {
+		s.forgetSkillSettings(name)
 	}
 	s.events.Publish(map[string]any{"type": "nextcodeSkills"})
 	writeJSON(w, http.StatusOK, okBody)
