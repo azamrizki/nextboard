@@ -41,7 +41,9 @@ test('every right-click opens the app menu, never the browser one', async ({ pag
   await closeMenu(page);
 
   // a real right-click with the mouse; its Rename gives a text field
-  const box = (await page.locator(`[data-project="${p.id}"] .project-open`).boundingBox())!;
+  const open = page.locator(`[data-project="${p.id}"] .project-open`);
+  await open.scrollIntoViewIfNeeded();
+  const box = (await open.boundingBox())!;
   await page.mouse.click(box.x + 10, box.y + box.height / 2, { button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Copy name' })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Rename' }).click();

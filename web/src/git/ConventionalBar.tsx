@@ -32,7 +32,7 @@ export function ConventionalChips({ message, onChange, disabled }: { message: st
   return (
     <div className="cc-chips">
       <Menu
-        label="Commit type"
+        label="Conventional type"
         className="cc-type-menu"
         triggerClassName={`cc-chip mono ${h ? 'is-set' : ''}`}
         trigger={

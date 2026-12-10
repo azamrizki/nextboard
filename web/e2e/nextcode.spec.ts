@@ -173,16 +173,22 @@ test('Settings › NextCode has its accounts and defaults', async ({ page, hub }
   await expect.poll(async () => (await hub.call('GET', '/api/settings')).nextcode.effort ?? '').toBe('');
 
   // NextCode's own skills and memory, on every account
+  // (its skills are kept in Settings › Skills)
+  await page.getByRole('link', { name: 'Settings › Skills' }).click();
   await page.getByRole('button', { name: 'Add skill' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a skill' });
   await dialog.getByLabel('Name').fill('release-check');
   await dialog.getByLabel('When to use it').fill('Before a release');
   await dialog.getByLabel('What to do (Markdown)').fill('1. Run the tests.');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('list', { name: 'NextCode’s skills' })).toContainText('release-check');
+  const skills = page.getByRole('list', { name: 'Skills' });
+  await expect(skills).toContainText('release-check');
   expect(((await hub.call('GET', '/api/nextcode/skills')).items as { name: string }[]).map((x) => x.name)).toContain('release-check');
+  await skills.getByRole('button', { name: /^release-check/ }).click();
   await page.getByRole('button', { name: 'Remove the skill release-check' }).click();
-  await expect(page.getByRole('list', { name: 'NextCode’s skills' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove skill' }).click();
+  await expect(skills).not.toContainText('release-check');
+  await page.goto('/settings/nextcode');
 
   await page.getByRole('list', { name: 'NextCode’s memory' }).getByRole('button', { name: /Write|Open/ }).first().click();
   const memory = page.getByRole('dialog', { name: /NextCode’s memory · Every project/ });

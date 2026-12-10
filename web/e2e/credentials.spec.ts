@@ -126,7 +126,7 @@ test('an agent runs a command with a credential it never sees', async ({ page, h
   await expect(dialog).toBeHidden();
 
   const done = await pending;
-  expect(done).toEqual({ text: 'key=••••\n', isError: false });
+  expect(done).toEqual({ text: `key=••••[vault:Stripe ${p.name}]\n`, isError: false });
   expect(readFileSync(join(p.path, 'proof.txt'), 'utf8').trim()).toBe(sha(secret));
   await expect(pill).toBeHidden();
 });

@@ -29,9 +29,9 @@ test('the header says which build runs and opens About this hub', async ({ page,
   expect(typeof h.builtAt).toBe('string');
   await page.goto('/');
 
-  if (info.project.name === 'phone') {
-    // no room in a phone's header: the build is in its menu
-    await expect(page.locator('.app-header .build-label')).toHaveCount(0);
+  if (info.project.name === 'phone' || info.project.name === 'tablet-portrait') {
+    // no room in a narrow header: the build is in its menu
+    await expect(page.locator('.app-header .build-label')).toBeHidden();
     await page.getByRole('button', { name: 'More', exact: true }).click();
     const item = page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: /About this hub/ });
     await expect(item).toContainText(label);
