@@ -7,6 +7,7 @@ import { Button } from '../components/Button';
 import { Checkbox } from '../components/form';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
+import { fmt } from '../lib/keys';
 import { store } from '../store';
 import { ResetDialog } from './Dialogs';
 import { copyValue } from './fields';
@@ -240,7 +241,7 @@ export function SitePasskeysDialog({ onClose }: { onClose: () => void }) {
                 In the browser tile, open a new tab and go to <code className="mono">chrome://extensions</code>.
               </li>
               <li>Turn on Developer mode, top right.</li>
-              <li>Choose Load unpacked, press Ctrl+L in the file dialog, and paste this folder:</li>
+              <li>Choose Load unpacked, press {fmt('Mod+L')} in the file dialog, and paste this folder:</li>
             </ol>
             <div className="row-gap">
               <code className="truncate mono fs-xs">{s.path}</code>

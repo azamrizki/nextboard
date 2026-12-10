@@ -14,6 +14,7 @@ import { Menu, type MenuEntry } from '../components/Menu';
 import { SelectBox, type SelectMode } from '../components/SelectBar';
 import { StatusBadge } from '../components/StatusDot';
 import { toast } from '../components/Toast';
+import { copyAndTell, useContextMenu } from '../lib/contextmenu';
 import { formatDateTime, timeAgo } from '../lib/format';
 import { renameTo, useRenameDraft } from '../lib/renameDraft';
 import type { Machine, PersistMode } from '../lib/types';
@@ -132,9 +133,13 @@ export function MachineCard({ machine: m, onVerifyHostKey, onEnterAuth, select, 
         ] as MenuEntry[])
       : []),
   ];
+  // a right-click on the card: its More menu, and its name to copy
+  const cardRef = useRef<HTMLElement>(null);
+  useContextMenu(cardRef, () => ({ label: m.name, items: [...more, 'sep', { label: 'Copy name', icon: 'copy', onSelect: () => void copyAndTell(m.name) }] }));
 
   return (
     <article
+      ref={cardRef}
       className={`card machine-card tone-${status.color} ${m.hostKeyMismatch ? 'card-danger' : ''} ${selecting ? 'is-selecting' : ''} ${selected ? 'is-selected' : ''} ${selecting && blocked ? 'is-blocked' : ''}`}
       aria-label={m.name}
       onClick={onPick}

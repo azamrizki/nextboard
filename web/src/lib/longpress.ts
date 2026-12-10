@@ -2,12 +2,12 @@
 // itself, other browsers do not, so this fires it after HOLD ms of a still finger. Whichever comes
 // first opens the menu and the other is dropped, and the lift that ends a long press is not a tap.
 //
-// Only where a right-click means something: the board, and elements marked data-longpress. Text
-// fields keep the browser's own long press (select, paste).
+// Everywhere: every right-click opens the app's menu (lib/contextmenu.ts). Text fields keep the
+// system's own long press (select, paste, dictation), and an element marked data-no-longpress
+// times its own.
 
 const HOLD = 500;
 const SLOP = 10;
-const SCOPE = '.board-canvas, [data-longpress]';
 const SKIP = 'input, textarea, select, [contenteditable="true"], [data-no-longpress]';
 
 export function installLongPress(root: Document | HTMLElement = document): () => void {
@@ -28,7 +28,7 @@ export function installLongPress(root: Document | HTMLElement = document): () =>
       return;
     }
     const target = p.target as Element | null;
-    if (!target?.closest?.(SCOPE) || target.closest(SKIP)) return;
+    if (!target?.closest || target.closest(SKIP)) return;
     press = { id: p.pointerId, x: p.clientX, y: p.clientY, target };
     timer = window.setTimeout(() => {
       const at = press;

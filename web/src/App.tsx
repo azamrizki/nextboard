@@ -12,6 +12,7 @@ import { loadSettings } from './agents/settings';
 import { AssistantHost } from './assistant/AssistantPanel';
 import { AuthProvider } from './auth';
 import { Button } from './components/Button';
+import { ContextMenuHost } from './components/ContextMenuHost';
 import { Icon } from './components/Icon';
 import { Toaster } from './components/Toast';
 import { UpdateReminder } from './components/UpdateReminder';
@@ -193,6 +194,7 @@ export function App() {
   return (
     <>
       {renderBoot()}
+      <ContextMenuHost />
       <Toaster />
     </>
   );

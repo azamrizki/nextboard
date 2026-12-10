@@ -9,8 +9,9 @@ import { ACTIVE_SHORTCUTS, DEFAULT_SHORTCUTS, patchSettings, SHORTCUT_LABELS, sh
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/form';
 import { Icon } from '../components/Icon';
-import { SettingRow } from '../components/Switch';
+import { SettingRow, SwitchRow } from '../components/Switch';
 import { toast } from '../components/Toast';
+import { setShiftOpensBrowserMenu, useShiftOpensBrowserMenu } from '../lib/contextmenu';
 import { detectedPlatform, isMac, setShortcutStyle, useShortcutStyle, type ShortcutStyle } from '../lib/keys';
 import type { ShortcutMap } from '../lib/types';
 
@@ -87,6 +88,7 @@ export function ShortcutsPane() {
 
 function StyleCard() {
   const style = useShortcutStyle();
+  const shiftMenu = useShiftOpensBrowserMenu();
   return (
     <section className="card settings-card" aria-labelledby="sc-style">
       <h3 id="sc-style" className="section-title">
@@ -98,6 +100,12 @@ function StyleCard() {
       >
         <SegmentedControl<ShortcutStyle> label="Shortcut style" size="sm" value={style} onChange={setShortcutStyle} options={STYLES} />
       </SettingRow>
+      <SwitchRow
+        checked={shiftMenu}
+        onChange={setShiftOpensBrowserMenu}
+        title="Shift + right-click opens the browser menu"
+        hint="A right-click opens NextBoard's own menu. With Shift held, the browser's menu opens instead (Inspect, spelling, extensions). This browser only."
+      />
     </section>
   );
 }

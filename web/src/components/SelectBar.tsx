@@ -94,7 +94,7 @@ export function useSelectMode(order: string[], present: string[] = order, select
         finger.current = e.pointerType === 'touch';
       },
       onContextMenu: (e: ReactMouseEvent) => {
-        // a right-click with a mouse keeps the browser's own menu
+        // a right-click with a mouse opens the item's menu (lib/contextmenu.ts)
         if (!finger.current || (e.target as HTMLElement).closest('input, textarea, .menu')) return;
         e.preventDefault();
         if (!on) start(id);

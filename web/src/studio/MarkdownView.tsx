@@ -4,7 +4,22 @@
 
 import { useMemo, type MouseEvent } from 'react';
 import { useMarkdown } from '../board/lazy';
+import { copyAndTell, registerContextMenu, selectContents, selectionIn } from '../lib/contextmenu';
 import { placeholderImages } from './documents/model';
+
+// a preview's right-click menu (a chat message drawn with it has its own)
+registerContextMenu('.md-doc:not(.msg-md)', ({ target }) => {
+  const doc = target.closest('.md-doc');
+  if (!doc) return null;
+  const selected = selectionIn(doc);
+  return {
+    label: 'Preview',
+    items: [
+      { label: 'Copy', icon: 'copy', shortcut: 'Mod+C', disabled: !selected, onSelect: () => void copyAndTell(selected) },
+      { label: 'Select all', icon: 'selectAll', shortcut: 'Mod+A', onSelect: () => selectContents(doc) },
+    ],
+  };
+});
 
 interface Props {
   text: string;

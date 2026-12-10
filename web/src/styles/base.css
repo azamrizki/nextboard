@@ -24,6 +24,17 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* A long press opens the app's menu (lib/longpress.ts): no system callout for a link or a
+   picture over it. Text fields keep theirs (paste, dictation). */
+body {
+  -webkit-touch-callout: none;
+}
+input,
+textarea,
+[contenteditable] {
+  -webkit-touch-callout: default;
+}
+
 body {
   min-height: 100%;
   background: var(--bg-ambient);

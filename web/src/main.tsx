@@ -8,6 +8,7 @@ import '@fontsource-variable/outfit';
 import './lib/theme';
 import './lib/layout';
 import { watchInstall } from './lib/install';
+import { installContextMenus } from './lib/contextmenu';
 import { installLongPress } from './lib/longpress';
 import './styles/tokens.css';
 import './styles/base.css';
@@ -28,8 +29,9 @@ import './styles/db-distinct.css';
 import './styles/vault.css';
 import { App } from './App';
 
-// a long press is a right-click on the board and where marked (lib/longpress.ts)
+// a long press is a right-click (lib/longpress.ts), and a right-click opens the app's menu (lib/contextmenu.ts)
 installLongPress();
+installContextMenus();
 // the browser offers the install once, early: kept for the Install button (lib/install.ts)
 watchInstall();
 

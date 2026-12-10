@@ -14,6 +14,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { api, openSessionSocket, type SocketState } from '../api';
+import { copyAndTell, readClipboard, setContextMenu } from '../lib/contextmenu';
 import { isMac } from '../lib/keys';
 import { useTheme } from '../lib/theme';
 import type { SessionStatusFrame } from '../lib/types';
@@ -384,6 +385,37 @@ export function useTerminal(sessionId: string, containerRef: RefObject<HTMLDivEl
         focus: () => term.focus(),
       });
 
+      // the right-click menu: copy stays Ctrl+Shift+C off a Mac, Ctrl+C is the program's interrupt
+      const PASTE_KEYS = 'Ctrl+Shift+V|mac:Mod+V';
+      const unmenu = setContextMenu(el, () => ({
+        label: 'Terminal',
+        items: [
+          { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+Shift+C|mac:Mod+C', disabled: !term.hasSelection(), onSelect: () => void copyAndTell(term.getSelection()) },
+          {
+            label: 'Paste',
+            icon: 'clipboard',
+            shortcut: PASTE_KEYS,
+            onSelect: () =>
+              void readClipboard(PASTE_KEYS).then((text) => {
+                term.focus();
+                if (text) term.paste(text);
+              }),
+          },
+          { label: 'Select all', icon: 'selectAll', onSelect: () => term.selectAll() },
+          'sep',
+          { label: 'Clear scrollback', icon: 'broom', onSelect: () => term.clear() },
+          {
+            label: 'Send interrupt',
+            icon: 'stop',
+            shortcut: 'Ctrl+C',
+            onSelect: () => {
+              term.focus();
+              sendInput('\x03');
+            },
+          },
+        ],
+      }));
+
       let resizeTimer: number | undefined;
       const ro = new ResizeObserver(() => {
         window.clearTimeout(resizeTimer);
@@ -399,6 +431,7 @@ export function useTerminal(sessionId: string, containerRef: RefObject<HTMLDivEl
         live.current = null;
         unpool();
         unregister();
+        unmenu();
         window.clearTimeout(resizeTimer);
         window.clearTimeout(wheelTimer);
         el.removeEventListener('paste', onPaste, true);

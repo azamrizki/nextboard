@@ -9,6 +9,7 @@ import { useHighlighter, useMarkdown } from '../board/lazy';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { onDownloadClick } from '../lib/download';
+import { messageItems, plainText, quoteInto, useContextMenu } from '../lib/contextmenu';
 import { formatDateTime } from '../lib/format';
 import { navigate } from '../lib/router';
 import { splitAttachedLine } from './attach';
@@ -173,13 +174,26 @@ export function NcMark({ small = false }: { small?: boolean }) {
 /** Longer than this, the owner's message starts folded. */
 const FOLD = 600;
 
+/** A message's right-click menu: copy, quote in the reply box, select. */
+function useMessageMenu(ref: RefObject<HTMLElement | null>, label: string, text: string, markdown?: string) {
+  useContextMenu(ref, () => {
+    const el = ref.current;
+    if (!el) return null;
+    const body = el.querySelector<HTMLElement>('.nc-md, .nc-me-text') ?? el;
+    const box = el.closest('.nc-chat')?.querySelector<HTMLTextAreaElement>('textarea.nc-input');
+    return { label, items: messageItems(body, { text: markdown === undefined ? text : plainText(body), markdown, quote: box && !box.disabled ? (t) => quoteInto(box, t) : undefined }) };
+  });
+}
+
 function UserMessage({ item }: { item: Item }) {
   // the files that went with it: chips, not their paths
   const { text, files } = useMemo(() => splitAttachedLine(item.text ?? ''), [item.text]);
   const long = text.length > FOLD;
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useMessageMenu(ref, 'Your message', text);
   return (
-    <div className="nc-me" title={formatDateTime(item.at)}>
+    <div className="nc-me" ref={ref} title={formatDateTime(item.at)}>
       {text && <span className={`nc-me-text ${long && !open ? 'is-folded' : ''}`}>{text}</span>}
       {long && (
         <button type="button" className="link-btn nc-more" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -791,17 +805,7 @@ function ItemViewImpl({ item, compact, waitingFor, nested = false }: ItemProps) 
     case 'user':
       return <UserMessage item={item} />;
     case 'text':
-      return (
-        <div className="nc-reply">
-          <ReplyText item={item} className={nested ? 'is-small' : ''} />
-          {!!item.text?.trim() && (
-            <button type="button" className="nc-reply-copy" title="Copy this reply as Markdown" aria-label="Copy this reply" onClick={(e) => void copyAndSay(item.text ?? '', e.currentTarget)}>
-              <Icon name="copy" />
-              <span>Copy</span>
-            </button>
-          )}
-        </div>
-      );
+      return <Reply item={item} nested={nested} />;
     case 'thinking':
       return <Thinking text={item.text ?? ''} />;
     case 'tool':
@@ -823,6 +827,22 @@ function ItemViewImpl({ item, compact, waitingFor, nested = false }: ItemProps) 
 }
 
 export const ItemView = memo(ItemViewImpl);
+
+function Reply({ item, nested }: { item: Item; nested: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMessageMenu(ref, 'Message from NextCode', '', item.text ?? '');
+  return (
+    <div className="nc-reply" ref={ref}>
+      <ReplyText item={item} className={nested ? 'is-small' : ''} />
+      {!!item.text?.trim() && (
+        <button type="button" className="nc-reply-copy" title="Copy this reply as Markdown" aria-label="Copy this reply" onClick={(e) => void copyAndSay(item.text ?? '', e.currentTarget)}>
+          <Icon name="copy" />
+          <span>Copy</span>
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** The task a sub-agent was given. */
 function TaskPrompt({ text }: { text: string }) {

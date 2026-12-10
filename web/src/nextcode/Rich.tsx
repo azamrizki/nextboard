@@ -12,6 +12,7 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import { copyText } from '../lib/clipboard';
+import { copyAndTell, registerContextMenu, selectionIn } from '../lib/contextmenu';
 import { onDownloadClick } from '../lib/download';
 import { projectParts } from '../lib/parts';
 import { useTheme } from '../lib/theme';
@@ -159,6 +160,24 @@ export async function copyAndSay(text: string, btn?: HTMLElement | null) {
 
 /** The text of a fenced block (Rich.tsx shows it; rich.ts made its head). */
 const blockText = (box: Element) => box.querySelector('pre code')?.textContent ?? box.querySelector('pre')?.textContent ?? '';
+
+// a fenced block's right-click menu: its own Run button is reused
+registerContextMenu('.nc-code', ({ target }) => {
+  const box = target.closest<HTMLElement>('.nc-code');
+  if (!box) return null;
+  const code = blockText(box).replace(/\n$/, '');
+  const selected = selectionIn(box);
+  const run = box.querySelector<HTMLElement>('[data-nc-act="run"]');
+  return {
+    label: 'Code block',
+    items: [
+      ...(selected ? [{ label: 'Copy selection', icon: 'copy' as const, shortcut: 'Mod+C', onSelect: () => void copyAndTell(selected) }] : []),
+      { label: 'Copy code', icon: 'copy', onSelect: () => void copyAndTell(code) },
+      { label: 'Copy as Markdown block', icon: 'markdown', onSelect: () => void copyAndTell(`\`\`\`${box.dataset.lang ?? ''}\n${code}\n\`\`\``) },
+      ...(run ? ['sep' as const, { label: 'Run in terminal', icon: 'terminal' as const, onSelect: () => run.click() }] : []),
+    ],
+  };
+});
 
 /** Opens a file in the Code view: the editor card of the board, or the Code view's own editor. */
 export function openInCodeView(at: Located, line?: number) {

@@ -7,10 +7,11 @@ import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type 
 import { useWarmIntent } from '../agents/warm';
 import { api, errorMessage } from '../api';
 import { Icon, type IconName } from '../components/Icon';
-import { Menu } from '../components/Menu';
+import { Menu, type MenuEntry } from '../components/Menu';
 import { NAME_MAX } from '../components/ProjectBar';
 import { SelectBox, type SelectMode } from '../components/SelectBar';
 import { toast } from '../components/Toast';
+import { copyAndTell, useContextMenu } from '../lib/contextmenu';
 import { formatDateTime, timeAgoShort } from '../lib/format';
 import { lastWorkspace } from '../lib/router';
 import { projectParts } from '../lib/parts';
@@ -302,6 +303,32 @@ export function ProjectCard({ project: p, row, active, offline = false, place, a
   // a hand on its card: its asleep agents start before the click lands (ROADMAP #50)
   const warmIntent = useWarmIntent(p.id, p.workspaces?.find((w) => w.id === lastWorkspace(p.id))?.id ?? p.workspaces?.[0]?.id);
 
+  const cardMenu: MenuEntry[] = [
+    // both views, whatever the hub's setting says (DESIGN.md §3.19)
+    { label: 'Open in Code view', icon: 'code', onSelect: () => openCode(p) },
+    { label: 'Open in Board view', icon: 'grid', onSelect: () => openBoard(p) },
+    'sep',
+    {
+      label: 'Rename',
+      icon: 'pencil',
+      onSelect: () => {
+        live.current = true;
+        draft.reset();
+        setRenaming(true);
+      },
+    },
+    { label: 'Group and tags…', icon: 'tag', onSelect: () => setOrganizing(true) },
+    { label: 'Badge…', icon: 'bookmark', onSelect: () => setBadgeOpen(true) },
+    { label: 'Parts…', icon: 'layers', onSelect: () => setPartsOpen(true) },
+    { label: 'Cover & icon…', icon: 'image', onSelect: () => setArtOpen(true) },
+    ...(select ? [{ label: 'Select', icon: 'selectAll' as const, onSelect: () => select.start(p.id) }] : []),
+    'sep',
+    { label: 'Remove project…', icon: 'trash', danger: true, onSelect: () => setConfirm(true) },
+  ];
+  // a right-click on the card: its menu, and its name to copy
+  const cardRef = useRef<HTMLElement>(null);
+  useContextMenu(cardRef, () => ({ label: p.name, items: [...cardMenu, 'sep', { label: 'Copy name', icon: 'copy', onSelect: () => void copyAndTell(p.name) }] }));
+
   const onOpen = (e: ReactMouseEvent) => {
     // Shift, Ctrl or ⌘ start select mode from a card, as in a file manager
     if (select && (selecting || e.shiftKey || e.ctrlKey || e.metaKey)) {
@@ -315,6 +342,7 @@ export function ProjectCard({ project: p, row, active, offline = false, place, a
   return (
     <article
       className={`project-card ${row ? 'project-row' : 'card'} ${active ? 'is-active' : ''} ${selecting ? 'is-selecting' : ''} ${selected ? 'is-selected' : ''}`}
+      ref={cardRef}
       data-project={p.id}
       aria-label={p.name}
       {...select?.pressProps(p.id)}
@@ -393,28 +421,7 @@ export function ProjectCard({ project: p, row, active, offline = false, place, a
         <Menu
           className="card-menu"
           label={`Actions for ${p.name}`}
-          items={[
-            // both views, whatever the hub's setting says (DESIGN.md §3.19)
-            { label: 'Open in Code view', icon: 'code', onSelect: () => openCode(p) },
-            { label: 'Open in Board view', icon: 'grid', onSelect: () => openBoard(p) },
-            'sep',
-            {
-              label: 'Rename',
-              icon: 'pencil',
-              onSelect: () => {
-                live.current = true;
-                draft.reset();
-                setRenaming(true);
-              },
-            },
-            { label: 'Group and tags…', icon: 'tag', onSelect: () => setOrganizing(true) },
-            { label: 'Badge…', icon: 'bookmark', onSelect: () => setBadgeOpen(true) },
-            { label: 'Parts…', icon: 'layers', onSelect: () => setPartsOpen(true) },
-            { label: 'Cover & icon…', icon: 'image', onSelect: () => setArtOpen(true) },
-            ...(select ? [{ label: 'Select', icon: 'selectAll' as const, onSelect: () => select.start(p.id) }] : []),
-            'sep',
-            { label: 'Remove project…', icon: 'trash', danger: true, onSelect: () => setConfirm(true) },
-          ]}
+          items={cardMenu}
         />
       </header>
 

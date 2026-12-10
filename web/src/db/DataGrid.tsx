@@ -839,6 +839,7 @@ export function DataGrid(p: GridProps) {
     <div
       className={`db-grid ${p.touch ? 'is-touch' : ''}`}
       ref={box}
+      data-no-longpress=""
       onPointerDown={onPointerDown}
       onPointerMove={endPress}
       onPointerUp={endPress}

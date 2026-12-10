@@ -9,6 +9,7 @@ import { jumpToSession } from '../agents/jump';
 import { Button } from '../components/Button';
 import { Icon, type IconName } from '../components/Icon';
 import { toast } from '../components/Toast';
+import { messageItems, plainText, useContextMenu } from '../lib/contextmenu';
 import { formatCountdown, formatDateTime } from '../lib/format';
 import { decide, orchError } from './actions';
 import { orchApi } from './api';
@@ -315,11 +316,31 @@ function PlainMessage({ m, onOutput, compact, lead, actions, onGoTo }: { m: Thre
   const conf = useOrch((s) => (m.confirmationId ? s.confirmations[m.confirmationId] : undefined));
   const time = <time className="msg-time" dateTime={m.at} title={formatDateTime(m.at)}>{timeOf(m.at)}</time>;
   const tools = <MsgActions m={m} lead={lead} actions={actions} />;
+  const ref = useRef<HTMLLIElement>(null);
+  useContextMenu(ref, () => {
+    const body = ref.current?.querySelector<HTMLElement>('.msg-text, .msg-body');
+    if (!body) return null;
+    const fromAgent = !!m.handle || m.plan?.length === 1;
+    const who = m.role === 'user' ? 'You' : messageAuthor(m, lead);
+    return {
+      label: `Message from ${who}`,
+      items: messageItems(body, {
+        text: messageText(m) || plainText(body),
+        markdown: m.kind === 'reply' ? m.text : undefined,
+        actions: [
+          ...(actions && m.role === 'user' ? [{ label: 'Edit and send again', icon: 'pencil' as const, onSelect: () => actions.reuse(m.text) }] : []),
+          ...(actions && m.role !== 'user' ? [{ label: fromAgent ? `Reply to ${messageAuthor(m, lead)}` : 'Reply', icon: 'reply' as const, onSelect: () => actions.reply(m, false) }] : []),
+          ...(actions && fromAgent ? [{ label: `Ask ${lead} about this`, icon: 'sparkle' as const, onSelect: () => actions.reply(m, true) }] : []),
+          ...(m.sessionId ? [{ label: 'Show this console', icon: 'target' as const, onSelect: () => jumpToSession(m.sessionId!) }] : []),
+        ],
+      }),
+    };
+  });
 
   if (m.kind === 'order' || m.role === 'user') {
     const said = splitAttached(m.text);
     return (
-      <li className="msg msg-user" data-msg={m.id}>
+      <li className="msg msg-user" data-msg={m.id} ref={ref}>
         {m.replyTo && (
           <button type="button" className="msg-quote" title="Show the message this answers" onClick={() => onGoTo(m.replyTo!.id)}>
             <Icon name="reply" />
@@ -408,7 +429,7 @@ function PlainMessage({ m, onOutput, compact, lead, actions, onGoTo }: { m: Thre
   const icon: IconName = m.kind === 'error' ? 'alertCircle' : m.kind === 'note' || m.kind === 'confirm' ? 'info' : 'sparkle';
   const fromLead = m.kind === 'reply';
   return (
-    <li className={`msg msg-hub kind-${m.kind}`} data-msg={m.id}>
+    <li className={`msg msg-hub kind-${m.kind}`} data-msg={m.id} ref={ref}>
       {fromLead && (
         <div className="msg-lead">
           <LeadAvatar name={lead} />
