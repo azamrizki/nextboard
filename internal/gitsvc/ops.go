@@ -194,29 +194,97 @@ type GraphOptions struct {
 	Limit, Skip int
 	// All takes every branch, remote branch and tag, not only HEAD.
 	All bool
+	// Filters, all of which a commit must pass. Query, Author and Pickaxe are plain text in
+	// any case: Query in the message, Author in the author's name or email; Path keeps the commits that changed it (its
+	// parents then skip the others); SHA is a hash prefix (4–64 hex digits) and looks at the
+	// commits with that prefix wherever they are; Pickaxe keeps the commits that change how
+	// often that text occurs in a file (`-S`).
+	Query, Author, Path, SHA, Pickaxe string
+}
+
+// MaxGraph bounds one page of the history graph.
+const MaxGraph = 1000
+
+const maxFilter = 1000
+
+var shaPrefix = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+// filters checks the graph filters and returns git log options for them.
+func (o *GraphOptions) filters() (string, error) {
+	for _, v := range []string{o.Query, o.Author, o.Pickaxe} {
+		if len(v) > maxFilter || strings.ContainsAny(v, "\x00\n\r") {
+			return "", newErr(http.StatusBadRequest, "bad_filter", "invalid search text")
+		}
+	}
+	var opts string
+	if o.Query != "" || o.Author != "" || o.Pickaxe != "" {
+		opts += ` -i`
+	}
+	if o.Query != "" || o.Author != "" {
+		opts += ` -F`
+	}
+	if o.Query != "" {
+		opts += ` ` + machine.Quote("--grep="+o.Query)
+	}
+	if o.Author != "" {
+		opts += ` ` + machine.Quote("--author="+o.Author)
+	}
+	if o.Pickaxe != "" {
+		opts += ` ` + machine.Quote("-S"+o.Pickaxe)
+	}
+	if o.SHA != "" && !shaPrefix.MatchString(o.SHA) {
+		return "", newErr(http.StatusBadRequest, "bad_ref", "invalid commit hash")
+	}
+	o.SHA = strings.ToLower(o.SHA)
+	if o.Path != "" {
+		c, err := cleanPath(o.Path)
+		if err != nil {
+			return "", err
+		}
+		o.Path = c
+		opts += ` --parents`
+	}
+	return opts, nil
 }
 
 const logMark = "\x00@@UNPUSHED@@\x00"
 
-func graphScript(o GraphOptions) string {
+func graphScript(o GraphOptions, filters string) string {
 	scope, unpushed := `HEAD`, `if git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then git rev-list -n 1000 '@{u}..HEAD' --; else git rev-list -n 1000 HEAD --not --remotes --; fi`
 	if o.All {
 		scope, unpushed = `--branches --tags --remotes HEAD`, `git rev-list -n 1000 --branches HEAD --not --remotes --`
 	}
-	return prelude(true, true) +
-		`git rev-parse -q --verify HEAD >/dev/null 2>&1 || exit 0; ` +
-		`git log -n ` + strconv.Itoa(o.Limit) + ` --skip=` + strconv.Itoa(o.Skip) + ` --no-color --topo-order --decorate=full ` +
-		`--format='%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00' ` + scope + ` --; ` +
+	script := prelude(true, true) + `git rev-parse -q --verify HEAD >/dev/null 2>&1 || exit 0; `
+	if o.SHA != "" {
+		// the commits with that prefix, newest first, wherever they are
+		script += `nb_c=; for nb_o in $(git rev-parse --disambiguate=` + o.SHA + ` 2>/dev/null); do ` +
+			`[ "$(git cat-file -t "$nb_o" 2>/dev/null)" = commit ] && nb_c="$nb_c $nb_o"; done; ` +
+			`[ -n "$nb_c" ] || exit 0; `
+		scope = `--no-walk=sorted $nb_c`
+	}
+	paths := ``
+	if o.Path != "" {
+		paths = ` ` + machine.Quote(o.Path)
+	}
+	return script +
+		`git log -n ` + strconv.Itoa(o.Limit) + ` --skip=` + strconv.Itoa(o.Skip) + ` --no-color --topo-order --decorate=full` + filters + ` ` +
+		`--format='%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00' ` + scope + ` --` + paths + `; ` +
 		`printf '\000@@UNPUSHED@@\000'; ` + unpushed
 }
 
-// LogGraph returns one page of the history graph, children before their parents.
+// LogGraph returns one page of the history graph (≤ MaxGraph commits), children before their
+// parents, filtered when the options ask.
 func (s *Service) LogGraph(ctx context.Context, r Repo, o GraphOptions) ([]Commit, error) {
-	if o.Limit <= 0 || o.Limit > MaxLog {
+	if o.Limit <= 0 {
 		o.Limit = MaxLog
 	}
+	o.Limit = min(o.Limit, MaxGraph)
 	o.Skip = max(o.Skip, 0)
-	res, err := s.exec(ctx, r, graphScript(o), execOpts{timeout: ReadTimeout})
+	filters, err := o.filters()
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.exec(ctx, r, graphScript(o, filters), execOpts{timeout: ReadTimeout})
 	if err != nil {
 		return nil, err
 	}
@@ -352,6 +420,14 @@ func parseCommitDetail(out string) *CommitDetail {
 	if d.Refs == nil {
 		d.Refs = []Ref{}
 	}
+	d.Files, d.Truncated = parseFiles(names, stats)
+	return d
+}
+
+// parseFiles reads `diff-tree -M --name-status -z` and `--numstat -z` of the same diff into
+// at most MaxCommitFiles files; truncated says there were more.
+func parseFiles(names, stats string) (files []CommitFile, truncated bool) {
+	files = []CommitFile{}
 	counts := parseNumstat(stats)
 	t := strings.Split(names, "\x00")
 	for i := 0; i+1 < len(t) && t[i] != ""; {
@@ -361,16 +437,15 @@ func parseCommitDetail(out string) *CommitDetail {
 			file.OldPath, file.Path = file.Path, t[i]
 			i++
 		}
-		if len(d.Files) == MaxCommitFiles {
-			d.Truncated = true
-			break
+		if len(files) == MaxCommitFiles {
+			return files, true
 		}
 		if c, ok := counts[file.Path]; ok {
 			file.Add, file.Del, file.Binary = c.Add, c.Del, c.Binary
 		}
-		d.Files = append(d.Files, file)
+		files = append(files, file)
 	}
-	return d
+	return files, false
 }
 
 func commitStatus(code string) string {
@@ -570,6 +645,11 @@ type CommitRequest struct {
 	// Staged commits what the index holds and nothing else.
 	Staged     bool `json:"staged"`
 	AllowLarge bool `json:"allowLarge"`
+	// Amend replaces the last commit; an empty message keeps its message. Without paths or all
+	// it takes what the index holds, and nothing staged is fine (only the message changes).
+	Amend bool `json:"amend"`
+	// Signoff adds a Signed-off-by line.
+	Signoff bool `json:"signoff"`
 }
 
 // CommitResult is the commit response.
@@ -584,7 +664,7 @@ const markNoIdent = "__NB_NOIDENT__"
 // hooks run as usual (no --no-verify).
 func (s *Service) Commit(ctx context.Context, r Repo, req CommitRequest) (*CommitResult, error) {
 	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
+	if msg == "" && !req.Amend {
 		return nil, newErr(http.StatusBadRequest, "empty_message", "the commit message is empty")
 	}
 	if len(msg) > maxMessage || strings.ContainsRune(msg, 0) {
@@ -593,6 +673,9 @@ func (s *Service) Commit(ctx context.Context, r Repo, req CommitRequest) (*Commi
 	paths, err := cleanPaths(req.Paths)
 	if err != nil {
 		return nil, err
+	}
+	if req.Amend && !req.All && len(paths) == 0 {
+		req.Staged = true
 	}
 	if !req.All && !req.Staged && len(paths) == 0 {
 		return nil, newErr(http.StatusBadRequest, "no_paths", "choose the files to commit")
@@ -641,7 +724,7 @@ func (s *Service) commitLocked(ctx context.Context, r Repo, req CommitRequest, m
 	// file brings its old path along.
 	var sel []string
 	if req.Staged {
-		if !st.hasStaged() {
+		if !st.hasStaged() && !req.Amend {
 			return nil, newErr(http.StatusConflict, "nothing_to_commit", "nothing is staged")
 		}
 	} else if !req.All {
@@ -666,7 +749,7 @@ func (s *Service) commitLocked(ctx context.Context, r Repo, req CommitRequest, m
 		if len(sel) == 0 {
 			sel = paths // beyond the 400 listed files; git decides
 		}
-	} else if st.Changed == 0 {
+	} else if st.Changed == 0 && !req.Amend {
 		return nil, newErr(http.StatusConflict, "nothing_to_commit", "no changes to commit")
 	}
 	if !req.AllowLarge {
@@ -687,18 +770,29 @@ func (s *Service) commitLocked(ctx context.Context, r Repo, req CommitRequest, m
 	ident := `[ -n "$(git config user.email)" ] || [ -n "${GIT_AUTHOR_EMAIL:-}${EMAIL:-}" ] || { echo ` + markNoIdent + ` >&2; exit 3; }; ` +
 		`[ -n "$(git config user.name)" ] || [ -n "${GIT_AUTHOR_NAME:-}" ] || { echo ` + markNoIdent + ` >&2; exit 3; }; `
 	script := prelude(true, false) + ident
-	qm := machine.Quote(msg)
+	commit := `git commit -q`
+	if req.Amend {
+		commit += ` --amend`
+	}
+	if req.Signoff {
+		commit += ` --signoff`
+	}
+	if msg == "" {
+		commit += ` --no-edit`
+	} else {
+		commit += ` -m ` + machine.Quote(msg)
+	}
 	switch {
 	case req.Staged:
-		script += `git commit -q -m ` + qm
+		script += commit
 	case req.All:
-		script += addAll(st.NestedRepos) + ` && git commit -q -m ` + qm
+		script += addAll(st.NestedRepos) + ` && ` + commit
 	case st.Merging:
 		// A merge cannot be committed partially: stage the chosen paths
 		// and conclude the merge with the whole index.
-		script += `git add -A -- ` + machine.Join(sel...) + ` && git commit -q -m ` + qm
+		script += `git add -A -- ` + machine.Join(sel...) + ` && ` + commit
 	default:
-		script += `git add -A -- ` + machine.Join(sel...) + ` && git commit -q -m ` + qm + ` -- ` + machine.Join(sel...)
+		script += `git add -A -- ` + machine.Join(sel...) + ` && ` + commit + ` -- ` + machine.Join(sel...)
 	}
 	script += ` && git log -n 1 --no-color --format='%H%x00%h%x00%s%x00%an%x00%aI%x00' HEAD --`
 	res, err := s.exec(ctx, r, script, execOpts{timeout: CommitTimeout})

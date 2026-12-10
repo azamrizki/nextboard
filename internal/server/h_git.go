@@ -60,6 +60,7 @@ func (s *Server) routesGitPreview(authed func(string, handler)) {
 	authed("POST /api/projects/{id}/git/switch", s.handleGitSwitch)
 	authed("GET /api/projects/{id}/git/suggest", s.handleGitSuggest)
 	authed("PUT /api/projects/{id}/git/selection", s.handleGitSelection)
+	s.routesGitFork(authed)
 	authed("GET /api/projects/{id}/github", s.handleGitHub)
 	authed("POST /api/projects/{id}/github/login", s.handleGitHubLogin)
 	authed("POST /api/projects/{id}/github/publish", s.handleGitHubPublish)
@@ -187,12 +188,14 @@ func (s *Server) handleGitLog(w http.ResponseWriter, r *http.Request, p *princip
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	var items []gitsvc.Commit
 	var err error
-	if file := q.Get("path"); file != "" {
+	if q.Get("graph") == "1" {
+		// with the graph, path is one of the filters
+		skip, _ := strconv.Atoi(q.Get("skip"))
+		items, err = s.gitPrev.git.LogGraph(r.Context(), rp, gitsvc.GraphOptions{Limit: limit, Skip: skip, All: q.Get("all") == "1",
+			Query: q.Get("q"), Author: q.Get("author"), Path: q.Get("path"), SHA: q.Get("sha"), Pickaxe: q.Get("pickaxe")})
+	} else if file := q.Get("path"); file != "" {
 		line, _ := strconv.Atoi(q.Get("line"))
 		items, err = s.gitPrev.git.FileLog(r.Context(), rp, file, line, limit)
-	} else if q.Get("graph") == "1" {
-		skip, _ := strconv.Atoi(q.Get("skip"))
-		items, err = s.gitPrev.git.LogGraph(r.Context(), rp, gitsvc.GraphOptions{Limit: limit, Skip: skip, All: q.Get("all") == "1"})
 	} else {
 		items, err = s.gitPrev.git.Log(r.Context(), rp, limit)
 	}
@@ -530,7 +533,13 @@ func (s *Server) handleGitPull(w http.ResponseWriter, r *http.Request, p *princi
 	if !ok {
 		return
 	}
-	j, err := s.gitPrev.git.Pull(rp, nil)
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if !optional(w, r, &req) {
+		return
+	}
+	j, err := s.gitPrev.git.PullWith(rp, req.Mode, nil)
 	if err != nil {
 		gitErr(w, err)
 		return
@@ -543,7 +552,11 @@ func (s *Server) handleGitFetch(w http.ResponseWriter, r *http.Request, p *princ
 	if !ok {
 		return
 	}
-	j, err := s.gitPrev.git.Fetch(rp, nil)
+	var req gitsvc.FetchOptions
+	if !optional(w, r, &req) {
+		return
+	}
+	j, err := s.gitPrev.git.FetchWith(rp, req, nil)
 	if err != nil {
 		gitErr(w, err)
 		return
@@ -717,12 +730,13 @@ func (s *Server) handleGitBranchCreate(w http.ResponseWriter, r *http.Request, p
 		Name   string `json:"name"`
 		From   string `json:"from"`
 		Switch *bool  `json:"switch"`
+		Track  bool   `json:"track"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
 	sw := req.Switch == nil || *req.Switch
-	st, err := s.gitPrev.git.CreateBranch(r.Context(), rp, req.Name, req.From, sw)
+	st, err := s.gitPrev.git.CreateBranchWith(r.Context(), rp, gitsvc.BranchCreate{Name: req.Name, From: req.From, Switch: sw, Track: req.Track})
 	if err != nil {
 		gitErr(w, err)
 		return
@@ -735,7 +749,18 @@ func (s *Server) handleGitBranchDelete(w http.ResponseWriter, r *http.Request, p
 	if !ok {
 		return
 	}
-	if err := s.gitPrev.git.DeleteBranch(r.Context(), rp, r.PathValue("name")); err != nil {
+	q := r.URL.Query()
+	if remote := q.Get("remote"); remote != "" {
+		// the branch of that name on the remote: a push job
+		j, err := s.gitPrev.git.DeleteRemoteBranch(r.Context(), rp, remote, r.PathValue("name"), nil)
+		if err != nil {
+			gitErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, j)
+		return
+	}
+	if err := s.gitPrev.git.DeleteBranchWith(r.Context(), rp, r.PathValue("name"), q.Get("force") == "1"); err != nil {
 		gitErr(w, err)
 		return
 	}

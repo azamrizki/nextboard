@@ -101,11 +101,29 @@ const (
 // CreateBranch creates name (from `from`, default HEAD) and switches to it
 // unless sw is false.
 func (s *Service) CreateBranch(ctx context.Context, r Repo, name, from string, sw bool) (*Status, error) {
+	return s.CreateBranchWith(ctx, r, BranchCreate{Name: name, From: from, Switch: sw})
+}
+
+// BranchCreate is POST …/git/branches.
+type BranchCreate struct {
+	Name, From string
+	Switch     bool
+	// Track makes From, a remote branch such as origin/feature, the new branch's upstream:
+	// how a remote branch is checked out as a local one.
+	Track bool
+}
+
+// CreateBranchWith creates a branch as BranchCreate says.
+func (s *Service) CreateBranchWith(ctx context.Context, r Repo, b BranchCreate) (*Status, error) {
+	name, from, sw := b.Name, b.From, b.Switch
 	if err := checkBranchName(name); err != nil {
 		return nil, err
 	}
 	if from != "" && (strings.HasPrefix(from, "-") || len(from) > 256 || strings.ContainsAny(from, "\x00\n\r")) {
 		return nil, newErr(http.StatusBadRequest, "bad_ref", "invalid branch start point")
+	}
+	if b.Track && from == "" {
+		return nil, newErr(http.StatusBadRequest, "bad_ref", "track needs a branch to start from")
 	}
 	unlock, err := s.lock(r, "branch")
 	if err != nil {
@@ -121,6 +139,11 @@ func (s *Service) CreateBranch(ctx context.Context, r Repo, name, from string, s
 		qf := machine.Quote(from)
 		script += `git rev-parse -q --verify ` + qf + `'^{commit}' >/dev/null || exit 11; `
 		start = " " + qf
+		if b.Track {
+			// only a branch can be followed
+			script += `{ git show-ref --verify --quiet "refs/remotes/"` + qf + ` || git show-ref --verify --quiet "refs/heads/"` + qf + `; } || exit 11; `
+			start = " --track" + start
+		}
 	}
 	if sw {
 		script += `git switch -q -c ` + qn + start + ` 2>/dev/null || git checkout -q -b ` + qn + start
@@ -179,8 +202,17 @@ func (s *Service) Switch(ctx context.Context, r Repo, name string) (*Status, err
 // DeleteBranch runs `git branch -d` (refuses unmerged branches: 409
 // not_merged).
 func (s *Service) DeleteBranch(ctx context.Context, r Repo, name string) error {
+	return s.DeleteBranchWith(ctx, r, name, false)
+}
+
+// DeleteBranchWith deletes a local branch; force (`branch -D`) deletes it unmerged too.
+func (s *Service) DeleteBranchWith(ctx context.Context, r Repo, name string, force bool) error {
 	if err := checkBranchName(name); err != nil {
 		return err
+	}
+	del := "-d"
+	if force {
+		del = "-D"
 	}
 	unlock, err := s.lock(r, "branch")
 	if err != nil {
@@ -189,7 +221,7 @@ func (s *Service) DeleteBranch(ctx context.Context, r Repo, name string) error {
 	defer unlock()
 	qn := machine.Quote(name)
 	script := prelude(true, false) +
-		`git show-ref --verify --quiet refs/heads/` + qn + ` || exit 10; git branch -d ` + qn
+		`git show-ref --verify --quiet refs/heads/` + qn + ` || exit 10; git branch ` + del + ` -- ` + qn
 	res, err := s.exec(ctx, r, script, execOpts{timeout: CommitTimeout})
 	if err != nil {
 		return err

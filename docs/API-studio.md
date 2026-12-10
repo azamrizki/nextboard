@@ -75,6 +75,7 @@ Decision: the built-ins use **headless mode** (more reliable than reading the TU
   "remoteUrl": "git@github.com:me/app.git", "webUrl": "https://github.com/me/app",
   "ahead": 1, "behind": 0, "fetchedAt": "…",                 // mtime of .git/FETCH_HEAD; the panel never fetches by itself
   "merging": false, "conflicts": 0,
+  "operation"?: "rebase"|"merge"|"cherry-pick"|"revert", "step"?: 1, "steps"?: 3,   // step/steps: how far a rebase is
   "files": [{ "path": "src/a.ts", "oldPath"?: "src/b.ts", "index": "M", "worktree": " ",
               "status": "modified"|"added"|"deleted"|"renamed"|"untracked"|"conflict"|"typechange",
               "added": 12, "deleted": 3, "binary": false }],
@@ -94,7 +95,8 @@ Decision: the built-ins use **headless mode** (more reliable than reading the TU
 | GET | `/diff?path=&staged=0` | — | `{"path","diff":"…","truncated"}` (≤ 512 KB; untracked = the file's content as an addition) |
 | GET | `/log?limit=100` | ≤ 100 | `{"items":[Commit…]}` (`pushed` from `rev-list @{u}..HEAD`) |
 | GET | `/log?path=&line=&limit=` | ≤ 100 | History of one file (`--follow`) or, with `line`, of one line (`-L`). A file git does not know yet → empty `items` |
-| GET | `/log?graph=1&all=1&skip=&limit=` | ≤ 100 per page | History graph: `Commit` plus `parents` and `refs` (`[{name,kind}]`, kind `head`/`branch`/`remote`/`tag`), a child always before its parent (`--topo-order`). `all=1` takes every branch, remote and tag; without it only what HEAD reaches. Stashes are not included. `pushed:false` = not on any remote yet |
+| GET | `/log?graph=1&all=1&skip=&limit=` | ≤ 1000 per page (100 when `limit` is not given) | History graph: `Commit` plus `parents` and `refs` (`[{name,kind}]`, kind `head`/`branch`/`remote`/`tag`), a child always before its parent (`--topo-order`). `all=1` takes every branch, remote and tag; without it only what HEAD reaches. Stashes are not included. `pushed:false` = not on any remote yet |
+| GET | `/log?graph=1&q=&author=&path=&sha=&pickaxe=&skip=&limit=` | filters, all must match; paging as above | `q`: text in the message, `author`: text in the author's name or email (both literal, any case: `-i -F --grep= --author=`); `path`: commits that changed it, with `parents` rewritten to the previous such commit (`--parents -- <path>`; with `graph=1`, `path` is a filter, not the file history below); `sha`: a hash prefix of 4–64 hex digits, the commits with it wherever they are (`rev-parse --disambiguate`, `all` does not apply); `pickaxe`: commits that change how often a text occurs (`-S`, any case). `400 bad_filter` (> 1000 chars or a line break), `400 bad_ref` (sha), `400 bad_path` |
 | GET | `/commits/{ref}` | — | `{hash,short,parents,refs,subject,body,author,email,at,committer,committerEmail,committedAt,files:[{path,oldPath?,status,add,del,binary?}],truncated}`. A merge is compared with its first parent, the first commit has every file as `added`, ≤ 2000 files. `400 bad_ref`, `404 commit_not_found` |
 | GET | `/index?path=` | — | `{"path","exists","binary","text"}`: the path's content in the index |
 | POST | `/stage` | `{"paths":[…]}` or `{"paths":[one],"text"}` | `GitStatus`. With `text`, the index receives exactly that text, which is how the hub stages part of a file; the old file mode is kept |
@@ -102,14 +104,14 @@ Decision: the built-ins use **headless mode** (more reliable than reading the TU
 | GET | `/stash` | — | `{"items":[{"ref":"stash@{0}","hash","message","at"}]}` |
 | POST | `/stash` | `{"message"?,"untracked"?}` | `GitStatus` |
 | POST | `/stash/{apply\|pop\|drop}` | `{"ref"}` | `GitStatus`; a conflict is not a failure, the status shows it. `400 bad_ref` |
-| POST | `/commit-op` | `{"op":"checkout"\|"cherry-pick"\|"revert"\|"merge"\|"reset","ref","mode"?}` | `GitStatus`; reset `mode` `soft`/`mixed`/`hard`. A conflict is not a failure. Git refusing: `409 git_refused`. Before `reset --hard` the hub takes a Local History snapshot (§7.11) |
+| POST | `/commit-op` | `{"op":"checkout"\|"cherry-pick"\|"revert"\|"merge"\|"reset","ref","mode"?,"noFF"?,"squash"?}` | `GitStatus`; reset `mode` `soft`/`mixed`/`hard`. Merge `noFF` always makes a merge commit (`--no-ff`), `squash` stages the merged changes without committing (`--squash`); both → `400 bad_mode`. A conflict is not a failure. Git refusing: `409 git_refused`. Before `reset --hard` the hub takes a Local History snapshot (§7.11) |
 | POST | `/tags` | `{"name","ref","message"?}` | `GitStatus`; with `message` the tag is annotated. `400 bad_ref`, `409 exists` |
-| POST | `/operation/{abort\|continue}` | — | `GitStatus`; `409 no_operation`, `409 git_refused` |
+| POST | `/operation/{abort\|continue\|skip}` | — | `GitStatus`; works on the rebase (§3.9), merge, cherry-pick or revert under way. `skip` drops the commit a rebase stopped at (`rebase --skip`); on anything else `409 git_refused`. A rebase that stops at the next conflict is not a failure. `409 no_operation`, `409 git_refused`, `422 git_identity` |
 | POST | `/blame` | `{"path","text"?}` (≤ 8 MB, `text` = unsaved editor content) | `{"commits":[{hash,author,email,at,summary}],"lines":[commit index per line],"me"}`; uncommitted lines have a zero hash; a new file → empty |
-| POST | `/commit` | `{"message","paths":[…]}`, `{"message","all":true}`, or `{"message","staged":true}` (index content only), `"allowLarge"?: false` | `{"commit":Commit,"status":GitStatus}`. `400 empty_message`, `409 conflicts`, `409 large_files` (+`paths`), `422 git_identity` (user.email/name not set), `409 git_busy` |
+| POST | `/commit` | `{"message","paths":[…]}`, `{"message","all":true}`, or `{"message","staged":true}` (index content only), `"allowLarge"?: false` | `{"commit":Commit,"status":GitStatus}`. `400 empty_message`, `409 conflicts`, `409 large_files` (+`paths`), `422 git_identity` (user.email/name not set), `409 git_busy`. `"amend"?: true` replaces the last commit (`--amend`): an empty message keeps its message (`--no-edit`), without `paths`/`all` it takes the index, and nothing staged is fine (only the message changes). `"signoff"?: true` adds `Signed-off-by` (`--signoff`) |
 | POST | `/push` | `{"setUpstream"?: true}` | `202 Job` (`push --progress [-u origin <branch>]`) |
-| POST | `/pull` | — | `202 Job` (`pull --ff-only --progress`); a diverged failure → job `code:"diverged"` (UI: "Branches diverged — merge in a console") |
-| POST | `/fetch` | — | `202 Job` (only on a user click) |
+| POST | `/pull` | `{"mode"?: "ff-only"\|"merge"\|"rebase"}` | `202 Job`. `ff-only` (default): `pull --no-rebase --ff-only --progress`, a diverged failure → job `code:"diverged"` (UI: "Branches diverged — merge in a console"); `merge`: `pull --no-rebase --ff`; `rebase`: `pull --rebase`. A merge or rebase that stops on a conflict → job `code:"conflicts"`, the operation stays under way (status `operation`). `400 bad_mode` |
+| POST | `/fetch` | `{"prune"?: false, "all"?: false}` | `202 Job` (only on a user click); `--prune`, `--all` |
 | POST | `/discard` | `{"paths":[…]}` | `{"trashedTo":".git/nextboard-trash/20261028-141500","status"}`. Tracked: copy the worktree version to the trash, then `restore --source=HEAD --staged --worktree --`; untracked: move to the trash |
 | GET | `/trash` | — | `{"items":[{"id":"20261028-141500","at","paths":[…]}]}` |
 | POST | `/trash/restore` | `{"id","paths"?}` | `{"restored":[…]}`; `409 exists` (does not overwrite) |
@@ -119,9 +121,19 @@ Decision: the built-ins use **headless mode** (more reliable than reading the TU
 | POST | `/large-history/remove` | `{"head","paths":[…]}` | `{"backup","head","rewritten","dropped","status"}`. `409 head_moved`, `409 not_large` (+`paths`), `409 detached`, `409 operation_running`, `409 too_many_commits` |
 | POST | `/large-history/undo` | `{"backup","head","paths":[…]}` | `GitStatus`. `409 head_moved` when there is already a new commit, `404 no_backup` |
 | GET | `/branches` | — | `{"current","items":[Branch…]}` (≤ 200) |
-| POST | `/branches` | `{"name","from"?,"switch"?: true}` | `GitStatus`; `400 bad_ref` (`check-ref-format --branch`), `409 exists` |
+| POST | `/branches` | `{"name","from"?,"switch"?: true,"track"?: false}` | `GitStatus`; `400 bad_ref` (`check-ref-format --branch`), `409 exists`. `track` makes `from`, a remote branch (`origin/feature`) or a local one, the new branch's upstream (`--track`): how a remote branch is checked out as a local one; `from` that is no branch → `400 bad_ref` |
 | POST | `/switch` | `{"name"}` | `GitStatus`; no confirmation; git refuses when it would overwrite work → `409 git_refused` + git's message |
-| DELETE | `/branches/{name}` | — | `{"ok":true}` (`branch -d`); `409 not_merged` |
+| DELETE | `/branches/{name}` | `?force=1`, `?remote=<remote>` | `{"ok":true}` (`branch -d`); `409 not_merged`, `404 not_found`. `force=1`: `branch -D`, unmerged too. `remote=origin`: the branch `{name}` on that remote → `202 Job` (`push --delete -- <remote> refs/heads/<name>`, the remote-tracking branch goes too); `400 bad_remote`, `404 remote_not_found` |
+| POST | `/branches/{name}/rename` | `{"to"}` | `GitStatus` (`branch -m`; upstream and reflog go along). A name with `/` is sent escaped (`feature%2Fx`). `400 bad_ref`, `404 not_found`, `409 exists` |
+| POST | `/upstream` | `{"branch","upstream"}` | `GitStatus`. `upstream` (`origin/main`, or a local branch) → `branch --set-upstream-to`; `""` removes it (`--unset-upstream`; none set is fine). `404 not_found` (branch or upstream), `400 bad_ref` |
+| GET | `/refs` | — | `Refs` (§3.9): local branches, remotes with their branches, tags, stashes, submodules, worktrees |
+| DELETE | `/tags/{name}` | — | `GitStatus` (`tag -d --`). `400 bad_ref` (`check-ref-format refs/tags/<name>`), `404 not_found` |
+| POST | `/tags/{name}/push` | `{"remote"?}` | `202 Job` (`push -- <remote> refs/tags/<name>:refs/tags/<name>`; no remote = `origin`, else the first one). A name with `/` is sent escaped. `404 not_found` (tag), `404 remote_not_found`, `409 no_remote`, `400 bad_remote` |
+| POST | `/rebase` | `{"onto","autostash"?: false}` | `GitStatus`. Rebases the checked-out branch onto `onto` (a branch, tag or hash), not interactively; `autostash` stashes uncommitted changes first and puts them back after. A conflict is not a failure: the status has `operation:"rebase"`, `step`/`steps` and the files; then `/operation/{continue\|skip\|abort}`. `400 bad_ref`, `409 git_refused` (e.g. uncommitted changes without `autostash`), `422 git_identity` |
+| GET | `/compare?a=&b=` | — | `Compare` (§3.9). `400 bad_ref`, `404 commit_not_found` |
+| GET | `/reflog?limit=100` | ≤ 1000 | `{"items":[{"selector":"HEAD@{0}","hash","short","action":"commit: …","subject","at"}]}`, newest first (`log -g HEAD`); no commits or no reflog → empty |
+| GET | `/conflict?path=` | — | `Conflict` (§3.9): the versions of a file in conflict. `409 no_conflict`, `413 too_large` (all versions > 40 MB), `400 bad_path` |
+| POST | `/resolve` | `{"path","take":"ours"\|"theirs"\|"text","text"?}` | `GitStatus`; the path is resolved and staged. `ours`/`theirs`: `checkout --ours/--theirs -- <path>` + `add`; a side that deleted the file → `rm`. `text` (≤ 10 MB): written to the file (never through a symlink or out of the work tree, else `409 bad_path`) + `add`. `409 no_conflict`, `400 no_text`, `400 bad_action` |
 | GET | `/suggest?ai=0` | — | `{"subject","source":"heuristic"}`; `ai=1` (`&staged=1`) → `202 Job` `commit-subject` |
 
 - Commit: `add -A -- <paths>`, then `commit -m <msg> -- <paths>`; the user's own commit hooks still run (no `--no-verify`), without a terminal: stdin is empty and there is no `/dev/tty`, so a hook that asks fails fast and its message reaches the panel. A stuck hook is stopped after 2 minutes without leaving a lock. Processes left behind by a hook do not hold up the commit on This PC; on a server over SSH, the commit waits for those processes to finish or to close their output, for at most 2 minutes. On a detached HEAD the button reads "Commit". Push without an upstream = "Publish branch".
@@ -261,6 +273,42 @@ No new endpoint: each part's git is already served under its project ref (`<proj
 - **`github` event:** it carries only `projectId`. A part's publish card reads `GET …~<part>/github` again on each one, so a sign-in on another machine shows without a reload.
 
 **Verification (This PC, 2026-11-15):** `web/src/git/parts.test.ts`, and `e2e/git-parts.spec.ts` in light and dark. A project in two parts: both headers with their branch, changes and ahead count before opening either; both parts open at once with their own message box; a commit in the second part lands only there; the history graph with the remote branch; a commit's files; Open in editor. A project in one folder: the panel as before, with stash and graph, and no overflow at phone width. Not tried yet: parts on another machine over SSH, and a GitHub sign-in on that machine.
+
+### 3.9 A full Git client: refs, rebase, compare, conflicts
+
+The endpoints of the Git tile and the Code view's Git tab (a client like Fork) are in the table of §3.2: `/refs`, `/branches/{name}/rename`, `DELETE /branches/{name}?force=1|remote=`, `/upstream`, `DELETE /tags/{name}`, `/tags/{name}/push`, `/rebase`, `/operation/skip`, `/compare`, `/reflog`, `/conflict`, `/resolve`, and the new options of `/log`, `/commit-op`, `/commit`, `/pull`, `/fetch` and `POST /branches`. They take `?part=` and `?repo=` like every git endpoint and run the same way on This PC and on a server over SSH. Interactive rebase and force push are not offered.
+
+```jsonc
+// Refs (GET …/git/refs); each kind ≤ 5000, "truncated" when one stops there
+{ "head": "main",                                            // "" when detached
+  "branches": [{ "name": "feature/x", "sha": "…", "current": false, "upstream"?: "origin/feature/x",
+                 "ahead": 1, "behind": 0, "gone"?: true }],  // gone: the upstream was deleted on the remote
+  "remotes": [{ "name": "origin", "fetchUrl": "https://github.com/me/app.git", "pushUrl": "…",
+                "head"?: "main",                              // refs/remotes/origin/HEAD
+                "branches": [{ "name": "feature/x", "ref": "origin/feature/x", "sha": "…" }] }],
+  "tags": [{ "name": "v2.0", "sha": "<commit>", "annotated": true, "message"?: "Release two" }],   // newest version first
+  "stashes": [{ "index": 0, "ref": "stash@{0}", "sha": "…", "message": "On main: wip" }],
+  "submodules": [{ "path": "vendor/lib", "sha": "<recorded>", "status": "clean"|"modified"|"uninitialized"|"conflict" }],
+  "worktrees": [{ "path": "/home/me/app", "branch": "main", "sha": "…", "current": true }],
+  "truncated": false }
+// Compare (GET …/git/compare?a=main&b=feature)
+{ "a": "main", "b": "feature",
+  "aOnly": [Commit…], "bOnly": [Commit…],                    // in a and not b / in b and not a, newest first, ≤ 1000 each
+  "aCount": 1, "bCount": 2,                                  // all of them (rev-list --left-right --count a...b)
+  "files": [{ "path", "oldPath"?, "status", "add", "del", "binary"? }],   // from a's tree to b's, ≤ 2000
+  "truncated": false }
+// Conflict (GET …/git/conflict?path=)
+{ "path": "src/a.ts", "base": "…"|null, "ours": "…"|null, "theirs": "…"|null,   // index stages :1: :2: :3:
+  "current": "…"|null,                                       // the work tree file, with git's markers
+  "binary": false }                                          // binary: the versions that exist are ""
+```
+
+- **Remote URLs** never carry credentials: an http(s) URL loses its whole user part (`https://user:token@host/x` → `https://host/x`), any other URL its password (`ssh://git:pw@host` → `ssh://git@host`).
+- **Names from the client** are checked (`check-ref-format`, no leading `-`) and reach git after `--` or under `refs/heads/`, `refs/tags/`; search texts are one `--grep=`/`--author=`/`-S` argument each.
+- Read endpoints run with `GIT_OPTIONAL_LOCKS=0` and without the repository's fsmonitor and filter drivers, like the others. Submodule status is read from `.gitmodules`, the index and each submodule's `HEAD` only.
+- Remote branch deletion and tag push are jobs (`kind:"git"`, `purpose:"push"`) like push; they hold the repository lock and report `auth_failed`, `network`, `rejected`… the same way.
+
+**Verification (This PC, 2026-12-10):** `internal/gitsvc/forkops_test.go` (throwaway repositories with a bare remote: refs, credentials in URLs, rename/delete/force/remote delete, upstream, tracking checkout, tag delete/push, rebase clean/autostash/conflict/skip/abort/continue with `step`/`steps`, merge `noFF`/`squash`, pull modes and conflicts, fetch prune, amend/signoff, log filters and paging over 100, compare, reflog, conflict stages and resolve ours/theirs/text/deletion/binary/symlink) and `internal/server/h_git_fork_test.go`. Over SSH only the existing git tests ran (`NEXTBOARD_SSHD_TEST=1`); the new endpoints use the same script runner.
 
 ## 4. Web preview (B17–B19)
 

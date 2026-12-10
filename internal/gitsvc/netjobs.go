@@ -105,6 +105,10 @@ func classifyNet(out string, exit int) *Error {
 		code, msg = "no_remote", "the repository has no remote yet"
 	case strings.Contains(out, markNoUpstream):
 		code, msg = "no_upstream", "this branch has no upstream yet; push it first (Publish branch)"
+	case strings.Contains(out, "CONFLICT") || strings.Contains(lower, "could not apply"):
+		code, msg = "conflicts", "Stopped on conflicts — resolve them, then continue or abort"
+	case strings.Contains(lower, "please tell me who you are") || strings.Contains(lower, "identity unknown"):
+		code, msg = "git_identity", "git user.name / user.email is not set on this machine"
 	case strings.Contains(lower, "not possible to fast-forward"), strings.Contains(lower, "diverging branches"),
 		strings.Contains(lower, "have diverged"):
 		code, msg = "diverged", "Branches diverged — merge in a console"
@@ -173,10 +177,28 @@ func (s *Service) Push(r Repo, setUpstream bool, onFinish func(jobs.Job)) (jobs.
 // Pull starts a fast-forward-only pull job; diverged branches fail with
 // code "diverged".
 func (s *Service) Pull(r Repo, onFinish func(jobs.Job)) (jobs.Job, error) {
+	return s.PullWith(r, "ff-only", onFinish)
+}
+
+// PullWith starts a pull job: mode "ff-only" ("" too) refuses diverged branches (code
+// "diverged"), "merge" merges the upstream in, "rebase" rebases the branch onto it. A merge or
+// rebase that stops on a conflict fails with code "conflicts" and leaves the operation under way.
+func (s *Service) PullWith(r Repo, mode string, onFinish func(jobs.Job)) (jobs.Job, error) {
+	var how string
+	switch mode {
+	case "", "ff-only":
+		how = `--no-rebase --ff-only`
+	case "merge":
+		how = `--no-rebase --ff`
+	case "rebase":
+		how = `--rebase`
+	default:
+		return jobs.Job{}, newErr(http.StatusBadRequest, "bad_mode", "invalid pull mode")
+	}
 	script := prelude(true, false) +
 		`git symbolic-ref -q HEAD >/dev/null || { echo ` + markNoBranch + `; exit 3; }; ` +
 		`git rev-parse -q --verify '@{u}' >/dev/null 2>&1 || { echo ` + markNoUpstream + `; exit 3; }; ` +
-		`exec git pull --no-rebase --ff-only --progress 2>&1`
+		`exec git pull ` + how + ` --progress 2>&1`
 	return s.submit(r, jobs.KindGit, "pull", func(ctx context.Context, rep *jobs.Reporter) (json.RawMessage, error) {
 		rep.Progress("pulling", "Pulling…")
 		pw, err := s.netRun(ctx, r, rep, "pulling", script)
@@ -186,8 +208,27 @@ func (s *Service) Pull(r Repo, onFinish func(jobs.Job)) (jobs.Job, error) {
 
 // Fetch starts a fetch job (only on a user's click).
 func (s *Service) Fetch(r Repo, onFinish func(jobs.Job)) (jobs.Job, error) {
+	return s.FetchWith(r, FetchOptions{}, onFinish)
+}
+
+// FetchOptions tune a fetch: Prune drops remote branches gone from the remote, All fetches
+// every remote.
+type FetchOptions struct {
+	Prune bool `json:"prune"`
+	All   bool `json:"all"`
+}
+
+// FetchWith starts a fetch job with options.
+func (s *Service) FetchWith(r Repo, o FetchOptions, onFinish func(jobs.Job)) (jobs.Job, error) {
+	opts := ""
+	if o.All {
+		opts += ` --all`
+	}
+	if o.Prune {
+		opts += ` --prune`
+	}
 	script := prelude(true, false) +
-		`[ -n "$(git remote)" ] || { echo ` + markNoRemote + `; exit 3; }; exec git fetch --progress 2>&1`
+		`[ -n "$(git remote)" ] || { echo ` + markNoRemote + `; exit 3; }; exec git fetch` + opts + ` --progress 2>&1`
 	return s.submit(r, jobs.KindGit, "fetch", func(ctx context.Context, rep *jobs.Reporter) (json.RawMessage, error) {
 		rep.Progress("fetching", "Fetching…")
 		pw, err := s.netRun(ctx, r, rep, "fetching", script)

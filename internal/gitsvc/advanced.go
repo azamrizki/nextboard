@@ -212,6 +212,10 @@ type CommitOp struct {
 	Ref string `json:"ref"`
 	// Mode of a reset: soft, mixed or hard.
 	Mode string `json:"mode"`
+	// NoFF makes a merge always create a merge commit; Squash puts the merged changes in the
+	// index without committing them. At most one of them.
+	NoFF   bool `json:"noFF"`
+	Squash bool `json:"squash"`
 }
 
 // DoCommitOp runs the action. A conflict is no failure: the status then shows the operation
@@ -230,7 +234,16 @@ func (s *Service) DoCommitOp(ctx context.Context, r Repo, op CommitOp) (*Status,
 	case "revert":
 		cmd = `git revert --no-edit ` + q
 	case "merge":
-		cmd = `git merge --no-edit ` + q
+		switch {
+		case op.NoFF && op.Squash:
+			return nil, newErr(http.StatusBadRequest, "bad_mode", "noFF and squash do not go together")
+		case op.NoFF:
+			cmd = `git merge --no-edit --no-ff ` + q
+		case op.Squash:
+			cmd = `git merge --squash ` + q
+		default:
+			cmd = `git merge --no-edit ` + q
+		}
 	case "reset":
 		if op.Mode != "soft" && op.Mode != "mixed" && op.Mode != "hard" {
 			return nil, newErr(http.StatusBadRequest, "bad_mode", "invalid reset mode")
@@ -293,9 +306,10 @@ func (s *Service) CreateTag(ctx context.Context, r Repo, name, ref, message stri
 	return s.refresh(r), nil
 }
 
-// Operation aborts or continues the merge, cherry-pick or revert under way.
+// Operation aborts, continues or skips (a rebase only) the rebase, merge, cherry-pick or
+// revert under way. A rebase that stops on the next conflict is no failure: the status shows it.
 func (s *Service) Operation(ctx context.Context, r Repo, action string) (*Status, error) {
-	if action != "abort" && action != "continue" {
+	if action != "abort" && action != "continue" && action != "skip" {
 		return nil, newErr(http.StatusBadRequest, "bad_action", "invalid action")
 	}
 	unlock, err := s.lock(r, "operation")
@@ -304,24 +318,42 @@ func (s *Service) Operation(ctx context.Context, r Repo, action string) (*Status
 	}
 	defer unlock()
 	script := prelude(true, false) +
-		`if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then op=merge; ` +
+		`nb_rm=$(git rev-parse --git-path rebase-merge); nb_ra=$(git rev-parse --git-path rebase-apply); ` +
+		`if [ -d "$nb_rm" ] || { [ -d "$nb_ra" ] && [ ! -f "$nb_ra/applying" ]; }; then op=rebase; ` +
+		`elif [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then op=merge; ` +
 		`elif [ -f "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; then op=cherry-pick; ` +
 		`elif [ -f "$(git rev-parse --git-path REVERT_HEAD)" ]; then op=revert; else exit 13; fi; `
-	if action == "abort" {
+	switch action {
+	case "abort":
 		script += `git "$op" --abort`
-	} else if action == "continue" {
+	case "continue":
 		script += `if [ "$op" = merge ]; then git commit -q --no-edit; else git "$op" --continue; fi`
+	case "skip":
+		script += `[ "$op" = rebase ] || exit 15; git rebase --skip`
 	}
 	res, err := s.exec(ctx, r, script, execOpts{timeout: CommitTimeout})
 	if err != nil {
 		return nil, err
 	}
-	if res.ExitCode == 13 {
+	switch {
+	case res.ExitCode == 0:
+	case res.ExitCode == 13:
 		return nil, newErr(http.StatusConflict, "no_operation", "no operation is in progress")
-	}
-	if res.ExitCode != 0 {
+	case res.ExitCode == 15:
+		return nil, newErr(http.StatusConflict, "git_refused", "only a rebase can skip a commit")
+	case action != "abort" && strings.Contains(string(res.Stdout)+string(res.Stderr), "CONFLICT"):
+		// the rebase went on and stopped at the next conflict
+	case identityMissing(string(res.Stderr)):
+		return nil, newErr(http.StatusUnprocessableEntity, "git_identity", "git user.name / user.email is not set on this machine")
+	default:
 		return nil, failed(res, "git_refused", http.StatusConflict)
 	}
 	unlock()
 	return s.refresh(r), nil
+}
+
+// identityMissing tells git's refusal to commit without user.name / user.email.
+func identityMissing(stderr string) bool {
+	return strings.Contains(stderr, markNoIdent) || strings.Contains(stderr, "Please tell me who you are") ||
+		strings.Contains(stderr, "Author identity unknown") || strings.Contains(stderr, "Committer identity unknown")
 }

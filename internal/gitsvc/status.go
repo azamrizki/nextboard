@@ -51,8 +51,11 @@ type Status struct {
 	Behind     int        `json:"behind"`
 	FetchedAt  *time.Time `json:"fetchedAt"`
 	Merging    bool       `json:"merging"`
-	// Operation is what is under way and can be aborted: merge, cherry-pick or revert.
-	Operation  string      `json:"operation,omitempty"`
+	// Operation is what is under way and can be aborted: rebase, merge, cherry-pick or revert.
+	Operation string `json:"operation,omitempty"`
+	// Step and Steps tell how far a rebase is: commit Step of Steps (0 when unknown).
+	Step       int         `json:"step,omitempty"`
+	Steps      int         `json:"steps,omitempty"`
 	Conflicts  int         `json:"conflicts"`
 	Files      []File      `json:"files"`
 	Changed    int         `json:"changed"` // all changed paths (Files is capped)
@@ -91,7 +94,7 @@ func statusScript(m string) string {
 		sec("remotes") + `git config --get-regexp '^remote\..*\.url$' 2>/dev/null; ` +
 		sec("fetched") + `f=$(git rev-parse --git-path FETCH_HEAD); if [ -f "$f" ]; then date -r "$f" +%s 2>/dev/null || stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null; fi; ` +
 		sec("merging") + `[ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && echo 1; ` +
-		sec("operation") + `if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then echo merge; elif [ -f "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; then echo cherry-pick; elif [ -f "$(git rev-parse --git-path REVERT_HEAD)" ]; then echo revert; fi; ` +
+		sec("operation") + operationScript + `if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then echo merge; elif [ -f "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; then echo cherry-pick; elif [ -f "$(git rev-parse --git-path REVERT_HEAD)" ]; then echo revert; fi; fi; ` +
 		sec("untracked") + `git ls-files -z -o --exclude-standard | xargs -0 sh -c ` + machine.Quote(untracked) + ` sh; ` +
 		sec("large") + `{ git ls-files -z -o --exclude-standard; git diff -z --name-only --no-renames --diff-filter=AMT "$base" -- 2>/dev/null; } | ` +
 		`xargs -0 wc -c -- 2>/dev/null | awk '$1 > ` + strconv.Itoa(LargeBytes) + `'; ` +
@@ -260,7 +263,7 @@ func parseStatus(secs map[string][]byte) *Status {
 		}
 	}
 	st.Merging = strings.TrimSpace(string(secs["merging"])) == "1"
-	st.Operation = strings.TrimSpace(string(secs["operation"]))
+	st.Operation, st.Step, st.Steps = parseOperation(string(secs["operation"]))
 	// Large files: only changed paths count.
 	tracked := map[string]bool{}
 	changed := map[string]bool{}
@@ -283,6 +286,26 @@ func parseStatus(secs map[string][]byte) *Status {
 		st.LargeFiles = append(st.LargeFiles, LargeFile{Path: p, SizeBytes: size, Tracked: tracked[p]})
 	}
 	return st
+}
+
+// operationScript opens the operation section: a rebase prints "rebase" and its step and
+// number of steps, one per line; otherwise the script goes on to the other operations and
+// closes with "fi". rebase-apply with an "applying" file is `git am`, not a rebase.
+const operationScript = `nb_rm=$(git rev-parse --git-path rebase-merge); nb_ra=$(git rev-parse --git-path rebase-apply); ` +
+	`if [ -d "$nb_rm" ]; then echo rebase; cat "$nb_rm/msgnum" "$nb_rm/end" 2>/dev/null; ` +
+	`elif [ -d "$nb_ra" ] && [ ! -f "$nb_ra/applying" ]; then echo rebase; cat "$nb_ra/next" "$nb_ra/last" 2>/dev/null; else `
+
+// parseOperation reads the operation section.
+func parseOperation(sec string) (op string, step, steps int) {
+	f := strings.Fields(sec)
+	if len(f) == 0 {
+		return "", 0, 0
+	}
+	if f[0] == "rebase" && len(f) >= 3 {
+		step, _ = strconv.Atoi(f[1])
+		steps, _ = strconv.Atoi(f[2])
+	}
+	return f[0], step, steps
 }
 
 var largeRe = regexp.MustCompile(`^\s*(\d+) (.+)$`)
