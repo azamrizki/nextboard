@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentEntryFor, agentValues, grantScopes, sameEntry, sudoOn, sudoPatternMatch } from './agents';
+import type { Machine, Project } from '../lib/types';
+import { agentEntryFor, agentValues, grantScopes, hostKey, sameEntry, sharedWith, sudoMachines, sudoOn, sudoPatternMatch } from './agents';
 import { emptyItem, readRecord, type VaultItem } from './model';
 
 function login(patch: Partial<VaultItem> = {}): VaultItem {
@@ -105,5 +106,49 @@ describe('sudo', () => {
     expect(sudoPatternMatch('apt-get install *', 'apt-get install x; rm -rf /')).toBe(false);
     expect(sudoPatternMatch('nginx -t', 'nginx -tx')).toBe(false);
     expect(sudoPatternMatch('systemctl * nginx', 'systemctl restart nginx')).toBe(true);
+  });
+});
+
+describe('a sudo password item', () => {
+  const machine = (id: string, kind: 'local' | 'ssh', host: string, user: string, more: Partial<Machine> = {}) => ({ id, name: id, kind, host, user, sshConfigHost: '', ...more }) as Machine;
+  const machines = [machine('local', 'local', '', ''), machine('m_prod', 'ssh', '203.0.113.10', 'deploy'), machine('m_root', 'ssh', '203.0.113.10', 'root'), machine('m_alias', 'ssh', '', 'deploy', { sshConfigHost: 'web-2' })];
+  const project = (id: string, machineId: string, parts: string[] = []) => ({ id, machineId, parts: parts.map((m, i) => ({ id: `pt${i}`, name: 'x', machineId: m, path: '/srv' })) }) as unknown as Project;
+  const projects = [project('p_shop', 'm_prod'), project('p_here', 'local', ['m_prod']), project('p_other', 'local')];
+  const hub = { machines, projects };
+  const sudoItem = (host: string, user = 'deploy', patch: Partial<VaultItem> = {}): VaultItem => ({ ...emptyItem('sudo', 'item-sudo1'), name: 'prod sudo', values: { host, username: user, password: 's3cret-sudo' }, ...patch });
+
+  it('reads a host as typed', () => {
+    expect(hostKey(' Deploy@203.0.113.10:22 ')).toBe('203.0.113.10');
+    expect(hostKey('ssh://web-2/')).toBe('web-2');
+    expect(hostKey('[2001:db8::1]:22')).toBe('2001:db8::1');
+    expect(hostKey('2001:db8::1')).toBe('2001:db8::1');
+  });
+
+  it('is for the machines at its address that log in as its user', () => {
+    expect(sudoMachines(sudoItem('203.0.113.10'), machines).map((m) => m.id)).toEqual(['m_prod']);
+    expect(sudoMachines(sudoItem('203.0.113.10', 'root'), machines).map((m) => m.id)).toEqual(['m_root']);
+    expect(sudoMachines(sudoItem('web-2'), machines).map((m) => m.id)).toEqual(['m_alias']);
+    expect(sudoMachines(sudoItem('localhost'), machines).map((m) => m.id)).toEqual(['local']);
+    expect(sudoMachines(sudoItem('198.51.100.7'), machines)).toEqual([]);
+  });
+
+  it('is shared by default with every project on its server, and gives only its password', () => {
+    const it = sudoItem('203.0.113.10');
+    expect(it.agents).toEqual({ projects: [], onServer: true, sudo: { machines: [], approval: 'ask' } });
+    expect(agentValues(it).map((v) => v.name)).toEqual(['password']);
+    const e = agentEntryFor(it, undefined, undefined, hub);
+    expect(e).toEqual({ id: 'item-sudo1', name: 'prod sudo', type: 'sudo', projects: ['p_here', 'p_shop'], values: ['password'], sudo: { machines: [{ id: 'm_prod', user: 'deploy' }], approval: 'ask' } });
+    expect(JSON.stringify(e)).not.toContain('s3cret');
+    expect(sharedWith(it, 'p_shop', hub)).toBe(true);
+    expect(sharedWith(it, 'p_other', hub)).toBe(false);
+    expect(sudoOn(it, 'm_prod', machines)).toBeTruthy();
+    expect(sudoOn(it, 'm_root', machines)).toBeUndefined();
+  });
+
+  it('waits for the hub’s machines, and is nothing without a machine at its address', () => {
+    expect(agentEntryFor(sudoItem('203.0.113.10'))).toBeUndefined();
+    expect(agentEntryFor(sudoItem('198.51.100.7'), undefined, undefined, hub)).toBeNull();
+    const picked = sudoItem('203.0.113.10', 'deploy', { agents: { projects: ['p_other'], sudo: { machines: [], approval: 'session' } } });
+    expect(agentEntryFor(picked, undefined, undefined, hub)?.projects).toEqual(['p_other']);
   });
 });

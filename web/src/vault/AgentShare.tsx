@@ -7,7 +7,7 @@ import { Button } from '../components/Button';
 import { Checkbox, SegmentedControl } from '../components/form';
 import { Icon } from '../components/Icon';
 import { useMachines, useProjects } from '../store';
-import { agentValues } from './agents';
+import { agentValues, hostKey, projectsOn, sudoMachines } from './agents';
 import type { AgentShare, SudoApproval, SudoShare, VaultItem } from './model';
 
 const APPROVALS: { value: SudoApproval; label: string; title: string }[] = [
@@ -18,7 +18,6 @@ const APPROVALS: { value: SudoApproval; label: string; title: string }[] = [
 
 function SudoField({ sudo, onChange }: { sudo: SudoShare | undefined; onChange: (sudo: SudoShare | undefined) => void }) {
   const machines = useMachines();
-  const [pattern, setPattern] = useState('');
   const picked = new Map((sudo?.machines ?? []).map((m) => [m.id, m.user]));
   const approval = sudo?.approval ?? 'ask';
   const patterns = sudo?.patterns ?? [];
@@ -31,11 +30,6 @@ function SudoField({ sudo, onChange }: { sudo: SudoShare | undefined; onChange: 
   const toggle = (id: string, yes: boolean) =>
     put({ machines: yes ? [...(sudo?.machines ?? []), { id, user: '' }] : (sudo?.machines ?? []).filter((m) => m.id !== id) });
   const setUser = (id: string, user: string) => put({ machines: (sudo?.machines ?? []).map((m) => (m.id === id ? { ...m, user } : m)) });
-  const addPattern = () => {
-    const p = pattern.trim();
-    if (p && !patterns.includes(p)) put({ patterns: [...patterns, p] });
-    setPattern('');
-  };
 
   return (
     <div className="vault-sudo" role="group" aria-label="Use as sudo password on">
@@ -75,7 +69,23 @@ function SudoField({ sudo, onChange }: { sudo: SudoShare | undefined; onChange: 
           );
         })}
       </ul>
-      {sudo && (
+      {sudo && <SudoRules sudo={sudo} onChange={(next) => put(next)} />}
+    </div>
+  );
+}
+
+/** What the owner may allow when approving, and which commands a grant lets through. */
+function SudoRules({ sudo, onChange }: { sudo: SudoShare; onChange: (next: Partial<SudoShare>) => void }) {
+  const [pattern, setPattern] = useState('');
+  const approval = sudo.approval;
+  const patterns = sudo.patterns ?? [];
+  const put = onChange;
+  const addPattern = () => {
+    const p = pattern.trim();
+    if (p && !patterns.includes(p)) put({ patterns: [...patterns, p] });
+    setPattern('');
+  };
+  return (
         <>
           <div className="vault-sudo-row">
             <span className="field-label">Approval</span>
@@ -120,6 +130,83 @@ function SudoField({ sudo, onChange }: { sudo: SudoShare | undefined; onChange: 
             {approval !== 'ask' && (patterns.length ? ' With a grant, a command that matches none of these patterns still asks.' : ' Without a pattern, a grant lets any command run without asking.')}
           </p>
         </>
+  );
+}
+
+/** A sudo password item: the server it is for, matched to the hub's machines, and who may use it. */
+function SudoServerShare({ item, onChange, error }: { item: VaultItem; onChange: (share: AgentShare | undefined) => void; error?: string }) {
+  const machines = useMachines();
+  const projects = useProjects();
+  const share = item.agents;
+  const host = hostKey(item.values.host ?? '');
+  const user = (item.values.username ?? '').trim();
+  const matched = useMemo(() => sudoMachines(item, machines), [item, machines]);
+  const otherUser = host && !matched.length ? machines.filter((m) => m.kind !== 'local' && [m.host, m.sshConfigHost, m.name].some((x) => x && hostKey(x) === host)) : [];
+  const onServer = useMemo(() => new Set(projectsOn(new Set(matched.map((m) => m.id)), projects)), [matched, projects]);
+  const sudo: SudoShare = share?.sudo ?? { machines: [], approval: 'ask' };
+  const picked = new Set(share?.projects ?? []);
+  const set = (next: Partial<AgentShare>) => onChange({ projects: [...picked], ...(share?.onServer ? { onServer: true } : {}), sudo, ...next });
+  const toggle = (id: string, yes: boolean) => set({ projects: yes ? [...picked, id] : [...picked].filter((p) => p !== id) });
+
+  return (
+    <div className="vault-span vault-agents">
+      <Checkbox checked={!!share} onChange={(yes) => onChange(yes ? { projects: [], onServer: true, sudo } : undefined)} label="Agents may use it for sudo" />
+      {share && (
+        <div className="vault-sudo" role="group" aria-label="Sudo on its server">
+          <span className="field-label vault-sudo-title">
+            <Icon name="shield" />
+            The server in NextBoard
+          </span>
+          {!host ? (
+            <p className="vault-note">Give the server’s IP or host name above.</p>
+          ) : matched.length ? (
+            <ul className="plain vault-sudo-machines" aria-label="Machines it is the sudo password of">
+              {matched.map((m) => (
+                <li key={m.id} className="is-on">
+                  <span className="vault-sudo-match">
+                    <Icon name="check" />
+                    <span className="vault-sudo-who">
+                      {m.name}
+                      <small>{m.kind === 'local' ? 'this computer' : `${m.user || user}@${m.host || m.sshConfigHost}`}</small>
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="vault-note vault-sudo-miss" role="status">
+              {otherUser.length
+                ? `${otherUser.map((m) => m.name).join(', ')} is at this address, but logs in as ${otherUser.map((m) => m.user || 'another user').join(', ')}, not ${user || 'this user'}: sudo asks for the password of the user who logs in.`
+                : 'No machine in NextBoard is at this address yet. Add the server in Machines (as this user), and its consoles can use it.'}
+            </p>
+          )}
+          <div className="vault-sudo-row">
+            <span className="field-label">Agents of</span>
+            <SegmentedControl<'server' | 'picked'>
+              size="sm"
+              label="Agents of"
+              value={share.onServer ? 'server' : 'picked'}
+              options={[
+                { value: 'server', label: `Every project on this server${matched.length ? ` (${onServer.size})` : ''}` },
+                { value: 'picked', label: 'Only these projects' },
+              ]}
+              onChange={(v) => set({ onServer: v === 'server' ? true : undefined })}
+            />
+          </div>
+          {!share.onServer && (
+            <div className="vault-agents-projects" role="group" aria-label="Projects whose agents may use it">
+              {projects.map((p) => (
+                <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(yes) => toggle(p.id, yes)} label={p.name} />
+              ))}
+            </div>
+          )}
+          <SudoRules sudo={sudo} onChange={(next) => set({ sudo: { ...sudo, ...next, ...(next.patterns && !next.patterns.length ? { patterns: undefined } : {}) } })} />
+        </div>
+      )}
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
       )}
     </div>
   );
@@ -129,6 +216,7 @@ export function AgentShareField({ item, onChange, error }: { item: VaultItem; on
   const projects = useProjects();
   const values = useMemo(() => agentValues(item).map((v) => v.name), [item]);
   const on = !!item.agents;
+  if (item.type === 'sudo') return <SudoServerShare item={item} onChange={onChange} error={error} />;
   // Cards and identities give nothing of their own: offer it once there is a field to give.
   if (!values.length && !on) return null;
   const picked = new Set(item.agents?.projects ?? []);

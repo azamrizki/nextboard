@@ -13,7 +13,7 @@ import { isConflict, saveItem } from './store';
 import { parseTotp } from './totp';
 
 const NOTES_MAX = 20_000;
-const SHORT_LABEL: Record<ItemType, string> = { login: 'Login', card: 'Card', identity: 'Identity', note: 'Note', ssh: 'SSH key' };
+const SHORT_LABEL: Record<ItemType, string> = { login: 'Login', card: 'Card', identity: 'Identity', note: 'Note', ssh: 'SSH key', sudo: 'Sudo' };
 
 /** Trim what a person leaves behind, and remember the password this one replaces. */
 function cleaned(draft: VaultItem, original: VaultItem | undefined): VaultItem {
@@ -68,8 +68,12 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
       setTotpError('Not an authenticator key. Paste the otpauth:// link, its Base32 key, or steam:// and the key for Steam Guard.');
       return;
     }
-    if (draft.agents && !draft.agents.projects.length) {
+    if (draft.agents && !draft.agents.projects.length && !(draft.type === 'sudo' && draft.agents.onServer)) {
       setShareError('Pick the projects whose agents may ask, or untick it.');
+      return;
+    }
+    if (draft.type === 'sudo' && draft.agents && !draft.values.host?.trim()) {
+      setShareError('Give the server’s IP or host name: agents’ consoles on it are the ones that get the password.');
       return;
     }
     setBusy(true);
@@ -154,7 +158,14 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
             size="sm"
             value={draft.type}
             className="vault-span"
-            onChange={(type) => patch({ type, uris: type === 'login' ? (draft.uris.length ? draft.uris : ['']) : draft.uris })}
+            onChange={(type) =>
+              patch({
+                type,
+                uris: type === 'login' ? (draft.uris.length ? draft.uris : ['']) : draft.uris,
+                // a sudo password is for agents from the start; other types are shared by choice
+                agents: type === 'sudo' ? (draft.agents ?? emptyItem('sudo', '').agents) : draft.type === 'sudo' ? undefined : draft.agents,
+              })
+            }
             options={ITEM_TYPES.map((t) => ({ value: t, label: SHORT_LABEL[t] }))}
           />
         )}

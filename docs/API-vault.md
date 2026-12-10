@@ -38,7 +38,7 @@ The resulting bytes are exactly the same, so one vault can be opened from both s
 
 ## Blob contents
 
-Types follow Bitwarden: `login`, `card`, `identity`, `note`, `ssh`. The fields per type are in `TYPE_SCHEMA` (`web/src/vault/model.ts`).
+Types follow Bitwarden: `login`, `card`, `identity`, `note`, `ssh`; and NextBoard's own `sudo` (a sudo password: `values` `host`, `username`, `password`; [below](#a-sudo-password-item)). The fields per type are in `TYPE_SCHEMA` (`web/src/vault/model.ts`).
 
 ```jsonc
 { "k": "item", "type": "login", "name": "GitHub", "notes": "", "favorite": false, "folderId": "",
@@ -303,6 +303,16 @@ hub      output with the password marked                    →  agent
 ```
 
 **The item.** A login with a password, shared with the project, gets **Use as sudo password on** in its form: the machines (This PC, servers), with the account on each whose password it is (informational, its login user when empty); the **Approval** mode; and, for a mode other than ask, **Skip asking only for**: command patterns. In the blob: `"agents": {"projects": […], "sudo": {"machines": [{"id", "user"}], "approval": "ask"|"session"|"always", "patterns"?: […]}}`. The catalog entry gets the same `sudo` (≤ 32 machines, ≤ 32 patterns of ≤ 200 characters; a machine id, a user name `[A-Za-z_][A-Za-z0-9_.-]{0,31}`; only a login whose values include `password`; 400 otherwise).
+
+### A sudo password item
+
+The type **Sudo password** holds a server's address (IP, host name or SSH alias: `values.host`), the user who logs in there (`username`) and that user's `password`, so that agents working on that server can use sudo without the owner choosing machines by hand.
+
+- **Its server.** The browser matches it to the hub's machines: those whose host, SSH alias or name is the item's address (without `user@`, `:port`, a scheme or brackets, any case) and that log in as its user (or have no user set); `localhost`, `127.0.0.1` and `::1` are This PC. A machine at the address that logs in as another user does not match: sudo asks for the password of the user who logs in, and the form says so. No machine at the address: the item is kept, and shared with no one until the server is added in Machines.
+- **Who.** New items are shared by default: `"agents": {"projects": [], "onServer": true, "sudo": {"machines": [], "approval": "ask"}}`, every project with a folder (or a part) on a matching machine; or, with **Only these projects**, the projects picked. Approval and patterns as for a login.
+- **The catalog entry** is written by the browser from the blob and the hub's machines and projects (`type: "sudo"`, `values: ["password"]`, `sudo.machines` the matching ones with the item's user, `projects` at most 64), when the item is saved and at each unlock: a server or project added later counts from the next unlock. The hub takes a `sudo` entry only with `sudo` and the one value `password`.
+- **Only for sudo_run.** Its password goes to sudo on its server and nowhere else: `credential_list` does not show it, `credential_run` cannot name it (the catalog leaves it out, `vault.CredentialEntriesFor`, and the approval dialog refuses it), and a project with only sudo password items gets `sudo_run` without the credential tools.
+- **Import and export:** it goes out as a Bitwarden login (`login.uris[0]` the address) with `"nextboardType": "sudo"`, and comes back as a sudo password, shared with no one until the owner says so.
 
 **The tool.** A console gets `sudo_run` when an item gives the sudo password of the console's machine (its server for a `remoteTools` console) to agents of its project, NextCode's consoles too (with `credential_result`, to wait). Claude Code, OpenCode and NextCode do not ask permission for it. `user` is who the command runs as, `root` by default. Refused before reaching the owner: no `why`, a command > 4000 bytes, a user name that is not one, and commands on the block list. With several sudo items for a machine, the one whose `user` is the machine's login user is used, else the first by name.
 

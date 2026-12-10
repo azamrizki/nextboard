@@ -4,7 +4,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { store as hubStore } from '../store';
-import { agentApi, reconcileAgents, syncAgentEntry } from './agents';
+import { agentApi, reconcileAgents, syncAgentEntry, type HubView } from './agents';
 import { vaultApi, type VaultBlob, type VaultHeader } from './api';
 import { copyText } from '../lib/clipboard';
 import { vaultSupported, createKey, fromB64, keyFromPasskey, keyFromPinSecret, open, openKey, proofForPin, randomId, rewrapKey, seal, toB64, wrapKeyForPasskey, wrapKeyForPin, type AeadKey, type PasskeyRecord, type PinRecord } from './crypto';
@@ -369,7 +369,7 @@ async function adoptKey(opened: AeadKey) {
   await refresh();
   if (state.status === 'unlocked') {
     void purgeTrash();
-    void reconcileAgents(state.items, knownProjects(), knownMachines());
+    void reconcileAgents(state.items, knownProjects(), knownMachines(), hubView());
   }
 }
 
@@ -383,6 +383,12 @@ function knownProjects(): Set<string> | undefined {
 function knownMachines(): Set<string> | undefined {
   const s = hubStore.getState();
   return s.projectsReady ? new Set([...Object.keys(s.machines), ...Object.keys(s.archivedMachines)]) : undefined;
+}
+
+/** The hub's machines and projects, which a sudo password item is matched against: unknown until the live state has them. */
+function hubView(): HubView | undefined {
+  const s = hubStore.getState();
+  return s.projectsReady ? { machines: Object.values(s.machines), projects: Object.values(s.projects) } : undefined;
 }
 
 export async function unlockVault(password: string) {
@@ -669,7 +675,7 @@ export async function saveItem(item: VaultItem, opts: { force?: boolean } = {}):
   try {
     const saved = await writeRecord(stamped, opts.force ? (records.get(id)?.rev ?? 0) : item.rev);
     // What agents may ask for follows the blob; only items that are or were shared cost a request.
-    if (saved.agents || (before?.k === 'item' && before.agents)) await syncAgentEntry(saved, knownProjects(), knownMachines());
+    if (saved.agents || (before?.k === 'item' && before.agents)) await syncAgentEntry(saved, knownProjects(), knownMachines(), hubView());
     return saved;
   } catch (err) {
     if (isConflict(err)) await refresh();

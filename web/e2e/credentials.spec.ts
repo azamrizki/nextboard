@@ -191,3 +191,41 @@ test('a merge moves the credentials the merged project’s agents may ask for, w
     .poll(async () => ((await hub.call('GET', '/api/vault/agents')).items as any[]).find((e) => e.id === id)?.projects)
     .toEqual([a.id]);
 });
+
+test('a sudo password item: its server found among the machines, for sudo_run only', async ({ page, hub }, info) => {
+  test.skip(info.project.name !== 'light' && info.project.name !== 'dark', 'desktop');
+  const p = await hub.project('Sudo item');
+  await page.goto('/');
+  await page.locator('.vault-button').click();
+  await openVault(page);
+  const before = new Set(((await hub.call('GET', '/api/vault')).items ?? []).map((x: { id: string }) => x.id));
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const form = page.locator('#vault-item-form');
+  await form.getByRole('radio', { name: 'Sudo', exact: true }).click();
+  await form.getByLabel('Name', { exact: true }).fill(`Sudo ${p.name}`);
+  await form.getByLabel('User', { exact: true }).fill('me');
+  await form.getByLabel('Password', { exact: true }).fill(`sudo-CANARY-${p.id}`);
+  // shared from the start; an address no machine has matches nothing
+  await expect(form.getByLabel('Agents may use it for sudo')).toBeChecked();
+  await form.getByLabel('Server (IP or host name)').fill('198.51.100.7');
+  await expect(form.getByRole('status')).toContainText('No machine in NextBoard is at this address');
+  await form.getByLabel('Server (IP or host name)').fill('localhost');
+  await expect(form.getByRole('list', { name: 'Machines it is the sudo password of' })).toContainText('This PC');
+  await form.getByRole('radio', { name: 'Only these projects' }).click();
+  await form.getByRole('group', { name: 'Projects whose agents may use it' }).getByLabel(p.name).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+
+  let id = '';
+  await expect
+    .poll(async () => {
+      id = (((await hub.call('GET', '/api/vault')).items ?? []) as { id: string }[]).find((x) => !before.has(x.id))?.id ?? '';
+      return id;
+    })
+    .not.toBe('');
+  await expect.poll(async () => ((await hub.call('GET', '/api/vault/agents')).items as { id: string }[]).some((e) => e.id === id)).toBe(true);
+  const entry = ((await hub.call('GET', '/api/vault/agents')).items as any[]).find((e) => e.id === id);
+  expect(entry).toMatchObject({ type: 'sudo', projects: [p.id], values: ['password'], sudo: { machines: [{ id: 'local', user: 'me' }], approval: 'ask' } });
+  expect(JSON.stringify(entry)).not.toContain('CANARY');
+  await expect(page.getByRole('dialog', { name: 'Credentials', exact: true }).getByText('me@localhost').first()).toBeVisible();
+});

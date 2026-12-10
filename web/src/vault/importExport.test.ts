@@ -60,3 +60,15 @@ describe('Bitwarden JSON', () => {
     for (const want of ['hunter2', 'alice', 'GEZDGNBV', 'https://example.com', '"pin"', '4111', '999', 'old']) expect(raw).toContain(want);
   });
 });
+
+describe('a sudo password', () => {
+  it('goes out as a Bitwarden login and comes back as itself, shared with no one', () => {
+    const it = { ...emptyItem('sudo', 'item-sudo1'), name: 'prod sudo', values: { host: '203.0.113.10', username: 'deploy', password: 's3cret' } };
+    const doc = JSON.parse(toBitwardenJson([it], []));
+    expect(doc.items[0]).toMatchObject({ type: 1, nextboardType: 'sudo', login: { username: 'deploy', password: 's3cret', uris: [{ uri: '203.0.113.10' }] } });
+    const back = parseImport('x.json', JSON.stringify(doc)).items[0].item;
+    expect(back.type).toBe('sudo');
+    expect(back.values).toEqual({ username: 'deploy', password: 's3cret', host: '203.0.113.10' });
+    expect(back.agents).toBeUndefined();
+  });
+});

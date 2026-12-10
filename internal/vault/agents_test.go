@@ -179,3 +179,55 @@ func got(s *Service, machineID string) (SudoMachine, bool) {
 	}
 	return SudoMachine{}, false
 }
+
+func TestAgentSudoItem(t *testing.T) {
+	s, _ := ready(t)
+	for _, id := range []string{"sudoitem", "loginone"} {
+		if _, err := s.Put(id, b64(64), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := entry("sudoitem", "p_one")
+	e.Type, e.Values = "sudo", []string{"password"}
+	e.Sudo = &AgentSudo{Machines: []SudoMachine{{ID: "m_prod1", User: "deploy"}}, Approval: "ask"}
+	if _, err := s.SetAgentEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	login := entry("loginone", "p_one")
+	if _, err := s.SetAgentEntry(login); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.SudoEntriesFor("p_one", "m_prod1"); len(got) != 1 || got[0].ID != "sudoitem" {
+		t.Fatalf("sudo entries %+v", got)
+	}
+	// its password is for sudo_run only: credential_run never sees it
+	if got := s.CredentialEntriesFor("p_one"); len(got) != 1 || got[0].ID != "loginone" {
+		t.Fatalf("credential entries %+v", got)
+	}
+	bad := map[string]func(*AgentEntry){
+		"no sudo":      func(e *AgentEntry) { e.Sudo = nil },
+		"more values":  func(e *AgentEntry) { e.Values = []string{"password", "username"} },
+		"no machine":   func(e *AgentEntry) { e.Sudo.Machines = nil },
+		"bad approval": func(e *AgentEntry) { e.Sudo.Approval = "never" },
+	}
+	for name, change := range bad {
+		x := e
+		sudo := *e.Sudo
+		x.Sudo = &sudo
+		change(&x)
+		if _, err := s.SetAgentEntry(x); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// a project with only a sudo password item gets sudo_run, not the credential tools
+	s2, _ := ready(t)
+	if _, err := s2.Put("sudoitem", b64(64), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.SetAgentEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	if s2.HasAgentEntries("p_one") {
+		t.Error("a sudo password item gave the credential tools")
+	}
+}

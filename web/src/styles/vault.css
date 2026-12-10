@@ -713,6 +713,18 @@ ul.vault-sudo-machines li {
   flex-direction: column;
   min-width: 0;
 }
+.vault-sudo-match {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.vault-sudo-match > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--c-success);
+}
 .vault-sudo-who small {
   color: var(--text-3);
   font-family: var(--font-mono);

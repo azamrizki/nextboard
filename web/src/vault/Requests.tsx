@@ -12,8 +12,8 @@ import { Icon } from '../components/Icon';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
-import { store, useProject } from '../store';
-import { agentApi, agentValues, grantScopes, onOpenCredentialRequest, sudoOn, type CredRequest, type CredUse, type GrantScope } from './agents';
+import { store, useMachines, useProject, useProjects } from '../store';
+import { agentApi, agentValues, grantScopes, onOpenCredentialRequest, sharedWith, sudoOn, type CredRequest, type CredUse, type GrantScope, type HubView } from './agents';
 import { ResetDialog } from './Dialogs';
 import { VaultGate } from './Gate';
 import type { VaultItem } from './model';
@@ -50,12 +50,13 @@ interface Resolved {
 }
 
 /** Each value the command asked for, as the vault says it is now, not as the hub's catalog says. */
-function resolve(r: CredRequest, items: VaultItem[], projectName: string): Resolved[] {
+function resolve(r: CredRequest, items: VaultItem[], projectName: string, hub: HubView): Resolved[] {
   return r.uses.map((use) => {
     const item = items.find((x) => x.id === use.item);
     if (!item || item.deletedAt) return { use, problem: 'Not in the vault any more.' };
-    if (!item.agents?.projects.includes(r.projectId)) return { use, item, problem: `Not shared with agents of ${projectName}.` };
-    if (isSudo(r) && !sudoOn(item, r.machineId)) return { use, item, problem: `Not the sudo password of ${r.machine} any more.` };
+    if (!sharedWith(item, r.projectId, hub)) return { use, item, problem: `Not shared with agents of ${projectName}.` };
+    if (!isSudo(r) && item.type === 'sudo') return { use, item, problem: 'A sudo password goes to sudo on its server, never into a command.' };
+    if (isSudo(r) && !sudoOn(item, r.machineId, hub.machines)) return { use, item, problem: `Not the sudo password of ${r.machine} any more.` };
     const v = agentValues(item).find((x) => x.name.toLowerCase() === use.value.toLowerCase());
     if (!v) return { use, item, problem: `Has no ${use.value} any more.` };
     if (v.value.length < MIN_VALUE) return { use, item, problem: `Too short to hide from the output (under ${MIN_VALUE} characters).` };
@@ -73,13 +74,15 @@ function ApproveDialog({ request: r, onClose }: { request: CredRequest; onClose:
   const [note, setNote] = useState('');
   const [reset, setReset] = useState(false);
   const unlocked = v.status === 'unlocked';
-  const resolved = useMemo(() => (unlocked ? resolve(r, v.items, projectName) : []), [unlocked, r, v.items, projectName]);
+  const machines = useMachines();
+  const projects = useProjects();
+  const resolved = useMemo(() => (unlocked ? resolve(r, v.items, projectName, { machines, projects }) : []), [unlocked, r, v.items, projectName, machines, projects]);
   const blocked = resolved.some((x) => x.problem);
   const waiting = r.state === 'waiting';
   const sudo = isSudo(r);
   const runsAs = r.user || 'root';
   // the grants the item's blob allows, not what the hub's catalog says
-  const scopes = sudo && unlocked && resolved[0]?.item ? grantScopes(sudoOn(resolved[0].item, r.machineId)?.approval) : (['once'] as GrantScope[]);
+  const scopes = sudo && unlocked && resolved[0]?.item ? grantScopes(sudoOn(resolved[0].item, r.machineId, machines)?.approval) : (['once'] as GrantScope[]);
 
   const allow = async (scope: GrantScope = 'once') => {
     setBusy('allow');

@@ -3,7 +3,7 @@
 
 import type { IconName } from '../components/Icon';
 
-export const ITEM_TYPES = ['login', 'card', 'identity', 'note', 'ssh'] as const;
+export const ITEM_TYPES = ['login', 'card', 'identity', 'note', 'ssh', 'sudo'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
 export interface CustomField {
@@ -22,6 +22,8 @@ export interface AgentShare {
   projects: string[];
   /** A login's password is the sudo password on these machines: agents use it through sudo_run. */
   sudo?: SudoShare;
+  /** A sudo password item: agents of every project on its server may use it, not only `projects`. */
+  onServer?: boolean;
 }
 
 export const SUDO_APPROVALS = ['ask', 'session', 'always'] as const;
@@ -158,6 +160,16 @@ export const TYPE_SCHEMA: Record<ItemType, TypeSchema> = {
       { key: 'privateKey', label: 'Private key', kind: 'multiline', mono: true },
     ],
   },
+  sudo: {
+    label: 'Sudo password',
+    plural: 'Sudo passwords',
+    icon: 'shield',
+    fields: [
+      { key: 'host', label: 'Server (IP or host name)', mono: true, wide: true },
+      { key: 'username', label: 'User', mono: true },
+      { key: 'password', label: 'Password', kind: 'password', mono: true },
+    ],
+  },
 };
 
 /** A multiline field holding something secret: masked like any other. */
@@ -170,7 +182,10 @@ export const HISTORY_MAX = 5;
 
 export function emptyItem(type: ItemType, id: string, folderId = ''): VaultItem {
   const now = new Date().toISOString();
-  return { k: 'item', id, rev: 0, type, name: '', notes: '', favorite: false, folderId, values: {}, uris: type === 'login' ? [''] : [], fields: [], history: [], createdAt: now, updatedAt: now };
+  const it: VaultItem = { k: 'item', id, rev: 0, type, name: '', notes: '', favorite: false, folderId, values: {}, uris: type === 'login' ? [''] : [], fields: [], history: [], createdAt: now, updatedAt: now };
+  // a sudo password is there for agents: on for every project on its server, asking each time
+  if (type === 'sudo') it.agents = { projects: [], onServer: true, sudo: { machines: [], approval: 'ask' } };
+  return it;
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -222,6 +237,7 @@ function readShare(v: unknown): AgentShare | undefined {
   const share: AgentShare = { projects: [...new Set(o.projects.filter((p): p is string => typeof p === 'string' && p !== ''))] };
   const sudo = readSudo(o.sudo);
   if (sudo) share.sudo = sudo;
+  if (o.onServer === true) share.onServer = true;
   return share;
 }
 
@@ -253,6 +269,8 @@ export function itemSubtitle(it: VaultItem): string {
       return [v.firstName, v.lastName].filter(Boolean).join(' ') || v.email || '';
     case 'ssh':
       return v.fingerprint ?? '';
+    case 'sudo':
+      return [v.username, v.host].filter(Boolean).join('@');
     default:
       return '';
   }

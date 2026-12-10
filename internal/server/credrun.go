@@ -215,7 +215,7 @@ func (s *Server) credentialTool(ctx context.Context, t remoteTarget, name string
 const credNoneShared = "The owner shares no credentials with agents of this project. Tell the owner what you need. Never ask them to paste a secret into this conversation."
 
 func (s *Server) credList(projectID string) string {
-	entries := s.credVault.AgentEntriesFor(projectID)
+	entries := s.credVault.CredentialEntriesFor(projectID)
 	if len(entries) == 0 {
 		return credNoneShared
 	}
@@ -317,7 +317,7 @@ func (s *Server) credRun(ctx context.Context, t remoteTarget, raw json.RawMessag
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return fmt.Sprintf("invalid arguments: %v", err), true
 	}
-	entries := s.credVault.AgentEntriesFor(t.projectID)
+	entries := s.credVault.CredentialEntriesFor(t.projectID)
 	if len(entries) == 0 {
 		return credNoneShared, true
 	}

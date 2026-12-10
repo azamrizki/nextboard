@@ -31,7 +31,7 @@ const (
 
 var (
 	projectIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	agentTypes  = map[string]bool{"login": true, "card": true, "identity": true, "note": true, "ssh": true}
+	agentTypes  = map[string]bool{"login": true, "card": true, "identity": true, "note": true, "ssh": true, "sudo": true}
 	machineIDRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	// sudoUserRe is a user name sudo -u takes: no option, no space, nothing a shell reads.
 	sudoUserRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
@@ -73,7 +73,7 @@ type SudoMachine struct {
 
 // SudoOn is the item's sudo setting for one machine, if it has one.
 func (e AgentEntry) SudoOn(machineID string) (SudoMachine, bool) {
-	if e.Sudo == nil || e.Type != "login" {
+	if e.Sudo == nil || (e.Type != "login" && e.Type != "sudo") {
 		return SudoMachine{}, false
 	}
 	for _, m := range e.Sudo.Machines {
@@ -151,9 +151,12 @@ func (e AgentEntry) validate() error {
 		}
 		seen[k] = true
 	}
+	if e.Type == "sudo" && (e.Sudo == nil || len(e.Values) != 1) {
+		return fmt.Errorf("%w: a sudo password item gives its password to sudo and nothing else", ErrInvalid)
+	}
 	if e.Sudo != nil {
-		if e.Type != "login" {
-			return fmt.Errorf("%w: only a login gives a sudo password", ErrInvalid)
+		if e.Type != "login" && e.Type != "sudo" {
+			return fmt.Errorf("%w: only a login or a sudo password gives a sudo password", ErrInvalid)
 		}
 		if !slices.ContainsFunc(e.Values, func(v string) bool { return v == "password" }) {
 			return fmt.Errorf("%w: a sudo password needs the item's password", ErrInvalid)
@@ -217,10 +220,16 @@ func (s *Service) SudoEntriesFor(projectID, machineID string) []AgentEntry {
 	return out
 }
 
-// HasAgentEntries reports whether agents of the project may ask for anything at all: only then do
-// their consoles get the credential tools, which cost tokens in every turn.
+// CredentialEntriesFor is what credential_run may give agents of one project: everything but sudo
+// password items, whose password goes to sudo_run alone.
+func (s *Service) CredentialEntriesFor(projectID string) []AgentEntry {
+	return slices.DeleteFunc(s.AgentEntriesFor(projectID), func(e AgentEntry) bool { return e.Type == "sudo" })
+}
+
+// HasAgentEntries reports whether agents of the project may ask for anything with credential_run:
+// only then do their consoles get the credential tools, which cost tokens in every turn.
 func (s *Service) HasAgentEntries(projectID string) bool {
-	return len(s.AgentEntriesFor(projectID)) > 0
+	return len(s.CredentialEntriesFor(projectID)) > 0
 }
 
 // SetAgentEntry adds, changes or, with no projects, removes one item's entry. The item must exist.

@@ -5,7 +5,14 @@
 // hands a value out reads the blob again, so an entry nobody wrote here opens nothing.
 
 import { apiRequest, errorMessage } from '../api';
+import type { Machine, Project } from '../lib/types';
 import type { SudoApproval, VaultItem } from './model';
+
+/** The machines and projects the hub has: what a sudo password item is matched against. */
+export interface HubView {
+  machines: Machine[];
+  projects: Project[];
+}
 
 export interface AgentValue {
   name: string;
@@ -32,6 +39,10 @@ export function agentValues(it: VaultItem): AgentValue[] {
   if (it.type === 'login') {
     add('username', v.username);
     add('password', v.password);
+  } else if (it.type === 'sudo') {
+    // only for sudo_run: never its server or user as a value, nor a custom field
+    add('password', v.password);
+    return out;
   } else if (it.type === 'note') add('note', it.notes);
   else if (it.type === 'ssh') {
     add('privateKey', v.privateKey);
@@ -59,12 +70,49 @@ export interface AgentEntry {
 }
 
 const SUDO_USER = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
 
-/** The sudo part of an item's entry: a login with a password, on machines the hub knows. */
-export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>): AgentSudo | undefined {
+/** A host as typed or as a machine has it: lower case, without a scheme, user@, :port or brackets. */
+export function hostKey(h: string): string {
+  let s = h.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^[^@/]*@/, '').replace(/\/.*$/, '');
+  if (s.startsWith('[')) return s.slice(1, s.includes(']') ? s.indexOf(']') : undefined);
+  if ((s.match(/:/g) ?? []).length === 1) s = s.slice(0, s.indexOf(':'));
+  return s;
+}
+
+/**
+ * The machines a sudo password item is the password of: those reached at its server's address
+ * (or SSH alias, or name) as its user. This PC for localhost.
+ */
+export function sudoMachines(it: VaultItem, machines: Machine[]): Machine[] {
+  const host = hostKey(it.values.host ?? '');
+  const user = (it.values.username ?? '').trim();
+  if (it.type !== 'sudo' || !host) return [];
+  return machines.filter((m) => {
+    if (m.kind === 'local') return LOOPBACK.has(host);
+    return [m.host, m.sshConfigHost, m.name].some((x) => x && hostKey(x) === host) && (!user || !m.user || m.user === user);
+  });
+}
+
+/** The projects with a folder on one of these machines. */
+export function projectsOn(machineIds: Set<string>, projects: Project[]): string[] {
+  return projects.filter((p) => machineIds.has(p.machineId) || (p.parts ?? []).some((x) => machineIds.has(x.machineId))).map((p) => p.id);
+}
+
+/** Whether agents of a project may ask for the item, as its blob says. */
+export function sharedWith(it: VaultItem, projectId: string, hub?: HubView): boolean {
+  if (it.agents?.projects.includes(projectId)) return true;
+  if (it.type !== 'sudo' || !it.agents?.onServer || !hub) return false;
+  return projectsOn(new Set(sudoMachines(it, hub.machines).map((m) => m.id)), hub.projects).includes(projectId);
+}
+
+/** The sudo part of an item's entry: a login with a password, on machines the hub knows; or a sudo password, on its server. */
+export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>, hub?: HubView): AgentSudo | undefined {
   const s = it.agents?.sudo;
-  if (!s || it.type !== 'login' || !it.values.password) return undefined;
-  const machines = s.machines
+  if (!s || (it.type !== 'login' && it.type !== 'sudo') || !it.values.password) return undefined;
+  const user = (it.values.username ?? '').trim();
+  const picked = it.type === 'sudo' ? (hub ? sudoMachines(it, hub.machines).map((m) => ({ id: m.id, user })) : []) : s.machines;
+  const machines = picked
     .filter((m) => m.id && (!knownMachines || knownMachines.has(m.id)))
     .slice(0, 32)
     .map((m) => (m.user && SUDO_USER.test(m.user) ? { id: m.id, user: m.user } : { id: m.id }));
@@ -73,14 +121,23 @@ export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>): AgentS
   return { machines, approval: s.approval, ...(patterns.length ? { patterns } : {}) };
 }
 
-/** The catalog entry this item should have: none when it is not shared, in the trash, or gives nothing. */
-export function agentEntryFor(it: VaultItem, known?: Set<string>, knownMachines?: Set<string>): AgentEntry | null {
+/**
+ * The catalog entry this item should have: none when it is not shared, in the trash, or gives
+ * nothing; undefined when that cannot be told yet (a sudo password before the hub's machines are known).
+ */
+export function agentEntryFor(it: VaultItem, known?: Set<string>, knownMachines?: Set<string>, hub?: HubView): AgentEntry | null | undefined {
   if (it.deletedAt || !it.agents) return null;
-  const projects = [...new Set(it.agents.projects)].filter((p) => !known || known.has(p)).sort();
+  if (it.type === 'sudo' && !hub) return undefined;
+  const sudo = agentSudoFor(it, knownMachines, hub);
+  const shared = new Set(it.agents.projects);
+  if (it.type === 'sudo' && it.agents.onServer && sudo && hub) for (const p of projectsOn(new Set(sudo.machines.map((m) => m.id)), hub.projects)) shared.add(p);
+  const projects = [...shared]
+    .filter((p) => !known || known.has(p))
+    .sort()
+    .slice(0, 64);
   const values = agentValues(it).map((x) => x.name);
   const name = it.name.replace(new RegExp(CONTROL.source, 'g'), ' ').trim().slice(0, 200).trim();
-  if (!projects.length || !values.length || !name) return null;
-  const sudo = agentSudoFor(it, knownMachines);
+  if (!projects.length || !values.length || !name || (it.type === 'sudo' && !sudo)) return null;
   return { id: it.id, name, type: it.type, projects, values, ...(sudo ? { sudo } : {}) };
 }
 
@@ -96,9 +153,11 @@ export const sameEntry = (a: AgentEntry | undefined, b: AgentEntry | null) =>
   sudoKey(a.sudo) === sudoKey(b.sudo);
 
 /** The item's sudo setting for a machine, from its blob: what the approval dialog trusts. */
-export function sudoOn(it: VaultItem, machineId: string) {
+export function sudoOn(it: VaultItem, machineId: string, machines?: Machine[]) {
   const s = it.agents?.sudo;
-  return s && it.type === 'login' && s.machines.some((m) => m.id === machineId) ? s : undefined;
+  if (!s) return undefined;
+  if (it.type === 'sudo') return machines && sudoMachines(it, machines).some((m) => m.id === machineId) ? s : undefined;
+  return it.type === 'login' && s.machines.some((m) => m.id === machineId) ? s : undefined;
 }
 
 /** Which grants the item's blob lets the owner give with an approval. */
@@ -218,8 +277,9 @@ export const agentApi = {
 };
 
 /** Put this item's entry on the hub in line with its blob. */
-export async function syncAgentEntry(it: VaultItem, known?: Set<string>, knownMachines?: Set<string>) {
-  const want = agentEntryFor(it, known, knownMachines);
+export async function syncAgentEntry(it: VaultItem, known?: Set<string>, knownMachines?: Set<string>, hub?: HubView) {
+  const want = agentEntryFor(it, known, knownMachines, hub);
+  if (want === undefined) return;
   try {
     await agentApi.put(want ?? { id: it.id, projects: [] });
   } catch (err) {
@@ -231,11 +291,12 @@ export async function syncAgentEntry(it: VaultItem, known?: Set<string>, knownMa
  * Bring the whole catalog in line with the open vault: entries the blobs do not back go, the rest
  * is rewritten where it differs. Items that would not open are left as they are.
  */
-export async function reconcileAgents(items: VaultItem[], known?: Set<string>, knownMachines?: Set<string>) {
+export async function reconcileAgents(items: VaultItem[], known?: Set<string>, knownMachines?: Set<string>, view?: HubView) {
   try {
     const hub = new Map((await agentApi.list()).items?.map((e) => [e.id, e]) ?? []);
     for (const it of items) {
-      const want = agentEntryFor(it, known, knownMachines);
+      const want = agentEntryFor(it, known, knownMachines, view);
+      if (want === undefined) continue;
       const have = hub.get(it.id);
       if (want ? !sameEntry(have, want) : have) await agentApi.put(want ?? { id: it.id, projects: [] });
     }

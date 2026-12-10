@@ -23,7 +23,8 @@ export interface Imported {
 }
 
 const BW_TYPE: Record<number, ItemType> = { 1: 'login', 2: 'note', 3: 'card', 4: 'identity', 5: 'ssh' };
-const BW_NUMBER: Record<ItemType, number> = { login: 1, note: 2, card: 3, identity: 4, ssh: 5 };
+// a sudo password goes out as a login, marked so that it comes back as one
+const BW_NUMBER: Record<ItemType, number> = { login: 1, note: 2, card: 3, identity: 4, ssh: 5, sudo: 1 };
 const CARD_KEYS = ['cardholderName', 'brand', 'number', 'expMonth', 'expYear', 'code'];
 const IDENTITY_KEYS = ['title', 'firstName', 'middleName', 'lastName', 'username', 'company', 'email', 'phone', 'ssn', 'passportNumber', 'licenseNumber', 'address1', 'address2', 'address3', 'city', 'state', 'postalCode', 'country'];
 
@@ -53,12 +54,15 @@ function fromBitwardenJson(text: string): Imported {
   let skipped = 0;
   for (const raw of doc.items) {
     const o = obj(raw);
-    const type = BW_TYPE[Number(o.type)];
+    const bw = BW_TYPE[Number(o.type)];
+    const type = bw === 'login' && o.nextboardType === 'sudo' ? 'sudo' : bw;
     if (!type) {
       skipped++;
       continue;
     }
     const it = emptyItem(type, '');
+    // an import shares nothing with agents until the owner says so
+    delete it.agents;
     it.name = str(o.name) || 'Untitled';
     it.notes = str(o.notes);
     it.favorite = o.favorite === true;
@@ -83,6 +87,9 @@ function fromBitwardenJson(text: string): Imported {
       it.uris = arr(login.uris)
         .map((u) => str(obj(u).uri))
         .filter(Boolean);
+    } else if (type === 'sudo') {
+      const login = obj(o.login);
+      it.values = { ...picked(login, ['username', 'password']), host: str(obj(arr(login.uris)[0]).uri) };
     } else if (type === 'card') it.values = picked(o.card, CARD_KEYS);
     else if (type === 'identity') it.values = picked(o.identity, IDENTITY_KEYS);
     else if (type === 'ssh') {
@@ -212,7 +219,10 @@ export function toBitwardenJson(items: VaultItem[], folders: VaultFolder[]): str
         if (it.passkeys?.length) base.nextboardPasskeys = it.passkeys;
         const v = it.values;
         if (it.type === 'login') base.login = { uris: it.uris.map((uri) => ({ match: null, uri })), username: v.username || null, password: v.password || null, totp: v.totp || null, fido2Credentials: [] };
-        else if (it.type === 'note') base.secureNote = { type: 0 };
+        else if (it.type === 'sudo') {
+          base.nextboardType = 'sudo';
+          base.login = { uris: v.host ? [{ match: null, uri: v.host }] : [], username: v.username || null, password: v.password || null, totp: null, fido2Credentials: [] };
+        } else if (it.type === 'note') base.secureNote = { type: 0 };
         else if (it.type === 'card') base.card = Object.fromEntries(CARD_KEYS.map((k) => [k, v[k] || null]));
         else if (it.type === 'identity') base.identity = Object.fromEntries(IDENTITY_KEYS.map((k) => [k, v[k] || null]));
         else if (it.type === 'ssh') base.sshKey = { privateKey: v.privateKey || '', publicKey: v.publicKey || '', keyFingerprint: v.fingerprint || '' };
