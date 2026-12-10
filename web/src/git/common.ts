@@ -1,4 +1,4 @@
-// Git helpers shared by the pill, the panel and the branches card: plain-language
+// Git helpers shared by the pill, the panel and the Git tile: plain-language
 // messages for the hub's error and job codes (docs/API-studio.md §3.2, §3.5).
 
 import { ApiError, errorMessage } from '../api';

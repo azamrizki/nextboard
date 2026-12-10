@@ -207,7 +207,7 @@ func (s Step) Validate() error {
 		}
 	case "node.add":
 		switch s.Kind {
-		case "note", "checklist", "kanban", "calendar", "uptime", "orchestrator", "web", "text", "shape", "branches", KindEditor, KindMemory, "file":
+		case "note", "checklist", "kanban", "calendar", "uptime", "orchestrator", "web", "text", "shape", "branches", "git", KindEditor, KindMemory, "file":
 		default:
 			return badStep("node.add: kind %q", s.Kind)
 		}

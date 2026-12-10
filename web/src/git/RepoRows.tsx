@@ -1,7 +1,7 @@
 // The repositories of one part as rows (docs/API-studio.md §3.6, DESIGN.md §3.5 Git): name,
 // branch, ahead/behind and changed files, the one the Git views work on marked. The same rows in
 // the board's Git panel (a part's section, or a project of one part), the editor's Source control
-// and the Branches card, so a part with several repositories looks alike everywhere. A part of
+// and the Git tile, so a part with several repositories looks alike everywhere. A part of
 // one repository or none shows no rows.
 
 import { Icon } from '../components/Icon';

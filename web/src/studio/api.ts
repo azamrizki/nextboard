@@ -14,7 +14,7 @@ import type {
   Effort,
   FindItem,
   GitBranch,
-  GitCommit, GitCommitDetail, GitIndexFile, GitLargeHistory, GitLargeRemoved, GitPullDetail, GitPullSummary, GitStash, ListeningPort, LocalVersion, ProjectTask, ReviewFile, ReviewSummary,
+  GitCommit, GitCommitDetail, GitCommitFile, GitIndexFile, GitLargeHistory, GitLargeRemoved, GitPullDetail, GitPullSummary, GitStash, ListeningPort, LocalVersion, ProjectTask, ReviewFile, ReviewSummary,
   GitDiff,
   GitHubStatus,
   GitRepoList,
@@ -72,13 +72,130 @@ export interface GitBlame {
   me: string;
 }
 
+/** A /log filter (docs/API-studio.md §3.2): text in the message, the author, a changed path, a hash prefix, a change in how often a text occurs. */
+export interface GitLogFilter {
+  q?: string;
+  author?: string;
+  path?: string;
+  sha?: string;
+  pickaxe?: string;
+}
+
+const LOG_FILTERS = ['q', 'author', 'path', 'sha', 'pickaxe'] as const;
+
+/** The query of a /log filter: only the fields with text, trimmed. */
+export const logFilterQuery = (f: GitLogFilter) =>
+  LOG_FILTERS.flatMap((k) => {
+    const v = f[k]?.trim();
+    return v ? [`${k}=${enc(v)}`] : [];
+  }).join('&');
+
+/** A branch name in a path: each part escaped, the slashes kept (the hub takes either). */
+const refPath = (name: string) => name.split('/').map(enc).join('/');
+
+export type GitPullMode = 'ff-only' | 'merge' | 'rebase';
+
+/** GitStatus with how far a rebase is (§3.1). */
+export type GitOpStatus = GitStatus & { operation?: 'rebase' | 'merge' | 'cherry-pick' | 'revert' | string; step?: number; steps?: number };
+
+/** GET …/git/refs (§3.9). */
+export interface GitRefs {
+  head: string;
+  branches: GitRefBranch[] | null;
+  remotes: GitRemote[] | null;
+  tags: GitTagRef[] | null;
+  stashes: GitStashRef[] | null;
+  submodules: GitSubmodule[] | null;
+  worktrees: GitWorktree[] | null;
+  truncated: boolean;
+}
+
+export interface GitRefBranch {
+  name: string;
+  sha: string;
+  current: boolean;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  /** The upstream was deleted on the remote. */
+  gone?: boolean;
+}
+
+export interface GitRemote {
+  name: string;
+  fetchUrl: string;
+  pushUrl: string;
+  head?: string;
+  branches: { name: string; ref: string; sha: string }[] | null;
+}
+
+export interface GitTagRef {
+  name: string;
+  sha: string;
+  annotated: boolean;
+  message?: string;
+}
+
+export interface GitStashRef {
+  index: number;
+  ref: string;
+  sha: string;
+  message: string;
+}
+
+export interface GitSubmodule {
+  path: string;
+  sha: string;
+  status: 'clean' | 'modified' | 'uninitialized' | 'conflict' | string;
+}
+
+export interface GitWorktree {
+  path: string;
+  branch: string;
+  sha: string;
+  current: boolean;
+}
+
+/** GET …/git/compare?a=&b= (§3.9). */
+export interface GitCompare {
+  a: string;
+  b: string;
+  aOnly: GitCommit[] | null;
+  bOnly: GitCommit[] | null;
+  aCount: number;
+  bCount: number;
+  files: GitCommitFile[] | null;
+  truncated: boolean;
+}
+
+export interface GitReflogEntry {
+  selector: string;
+  hash: string;
+  short: string;
+  action: string;
+  subject: string;
+  at: string;
+}
+
+/** GET …/git/conflict?path= (§3.9): the index stages, and the file with git's markers. */
+export interface GitConflict {
+  path: string;
+  base: string | null;
+  ours: string | null;
+  theirs: string | null;
+  current: string | null;
+  binary: boolean;
+}
+
 export const gitApi = {
   repos: (pid: string) => get<GitRepoList>(g({ pid, repo: '' }, '/repos')),
   status: (t: GitTarget) => get<GitStatus>(g(t, '/status')),
   diff: (t: GitTarget, path: string, staged = false) => get<GitDiff>(g(t, '/diff', `path=${enc(path)}&staged=${staged ? 1 : 0}`)),
   show: (t: GitTarget, path: string, ref = 'HEAD') => get<GitFileAt>(g(t, '/show', `path=${enc(path)}&ref=${enc(ref)}`)),
   log: (t: GitTarget, limit = 100) => get<{ items: GitCommit[] | null }>(g(t, '/log', `limit=${limit}`)).then(list),
-  graph: (t: GitTarget, o: { all: boolean; skip: number; limit: number }) => get<{ items: GitCommit[] | null }>(g(t, '/log', `graph=1&all=${o.all ? 1 : 0}&skip=${o.skip}&limit=${o.limit}`)).then(list),
+  /** The history graph, a page at a time (≤ 1000); the filters all must match (§3.2 /log). */
+  graph: (t: GitTarget, o: { all: boolean; skip: number; limit: number } & GitLogFilter) =>
+    get<{ items: GitCommit[] | null }>(g(t, '/log', [`graph=1&all=${o.all ? 1 : 0}&skip=${o.skip}&limit=${o.limit}`, logFilterQuery(o)].filter(Boolean).join('&'))).then(list),
   commitDetail: (t: GitTarget, ref: string) => get<GitCommitDetail>(g(t, `/commits/${enc(ref)}`)),
   fileLog: (t: GitTarget, path: string, line?: number, limit = 100) => get<{ items: GitCommit[] | null }>(g(t, '/log', `path=${enc(path)}&limit=${limit}${line ? `&line=${line}` : ''}`)).then(list),
   /** With text: that text, an editor's unsaved state, against HEAD. */
@@ -96,14 +213,16 @@ export const gitApi = {
   stashes: (t: GitTarget) => get<{ items: GitStash[] | null }>(g(t, '/stash')).then(list),
   stashSave: (t: GitTarget, message: string, untracked: boolean) => post<GitStatus>(g(t, '/stash'), { message, untracked }),
   stashAct: (t: GitTarget, action: 'apply' | 'pop' | 'drop', ref: string) => post<GitStatus>(g(t, `/stash/${action}`), { ref }),
-  commitOp: (t: GitTarget, body: { op: 'checkout' | 'cherry-pick' | 'revert' | 'merge' | 'reset'; ref: string; mode?: 'soft' | 'mixed' | 'hard' }) => post<GitStatus>(g(t, '/commit-op'), body),
+  commitOp: (t: GitTarget, body: { op: 'checkout' | 'cherry-pick' | 'revert' | 'merge' | 'reset'; ref: string; mode?: 'soft' | 'mixed' | 'hard'; noFF?: boolean; squash?: boolean }) =>
+    post<GitOpStatus>(g(t, '/commit-op'), body),
   tag: (t: GitTarget, body: { name: string; ref: string; message?: string }) => post<GitStatus>(g(t, '/tags'), body),
-  operation: (t: GitTarget, action: 'abort' | 'continue') => post<GitStatus>(g(t, `/operation/${action}`)),
-  commit: (t: GitTarget, body: { message: string; paths?: string[]; all?: boolean; staged?: boolean; allowLarge?: boolean }) =>
+  /** skip: only a rebase (drops the commit it stopped at). */
+  operation: (t: GitTarget, action: 'abort' | 'continue' | 'skip') => post<GitOpStatus>(g(t, `/operation/${action}`)),
+  commit: (t: GitTarget, body: { message: string; paths?: string[]; all?: boolean; staged?: boolean; allowLarge?: boolean; amend?: boolean; signoff?: boolean }) =>
     post<{ commit: GitCommit; status: GitStatus }>(g(t, '/commit'), body),
   push: (t: GitTarget, setUpstream?: boolean) => post<Job>(g(t, '/push'), setUpstream ? { setUpstream } : {}),
-  pull: (t: GitTarget) => post<Job>(g(t, '/pull')),
-  fetch: (t: GitTarget) => post<Job>(g(t, '/fetch')),
+  pull: (t: GitTarget, mode?: GitPullMode) => post<Job>(g(t, '/pull'), mode ? { mode } : {}),
+  fetch: (t: GitTarget, o: { prune?: boolean; all?: boolean } = {}) => post<Job>(g(t, '/fetch'), o),
   discard: (t: GitTarget, paths: string[]) => post<{ trashedTo: string; trashed?: string[]; status: GitStatus }>(g(t, '/discard'), { paths }),
   trash: (t: GitTarget) => get<{ items: GitTrashItem[] | null }>(g(t, '/trash')).then(list),
   restore: (t: GitTarget, id: string, paths?: string[]) => post<{ restored: string[] | null }>(g(t, '/trash/restore'), paths ? { id, paths } : { id }),
@@ -113,9 +232,26 @@ export const gitApi = {
   removeLarge: (t: GitTarget, head: string, paths: string[]) => post<GitLargeRemoved>(g(t, '/large-history/remove'), { head, paths }),
   undoRemoveLarge: (t: GitTarget, backup: string, head: string, paths: string[]) => post<GitStatus>(g(t, '/large-history/undo'), { backup, head, paths }),
   branches: (t: GitTarget) => get<{ current: string; items: GitBranch[] | null }>(g(t, '/branches')),
-  createBranch: (t: GitTarget, name: string, sw = true, from?: string) => post<GitStatus>(g(t, '/branches'), from ? { name, switch: sw, from } : { name, switch: sw }),
+  /** track: `from` (a remote branch, or a local one) becomes the new branch's upstream. */
+  createBranch: (t: GitTarget, name: string, sw = true, from?: string, track?: boolean) =>
+    post<GitStatus>(g(t, '/branches'), { name, switch: sw, ...(from ? { from } : {}), ...(track ? { track: true } : {}) }),
   switchBranch: (t: GitTarget, name: string) => post<GitStatus>(g(t, '/switch'), { name }),
   deleteBranch: (t: GitTarget, name: string) => del<Ok>(g(t, `/branches/${name.split('/').map(enc).join('/')}`)),
+  /** `branch -D`: an unmerged branch goes too. */
+  forceDeleteBranch: (t: GitTarget, name: string) => del<Ok>(g(t, `/branches/${refPath(name)}`, 'force=1')),
+  /** The branch on that remote (a job, like push): `name` without the remote's prefix. */
+  deleteRemoteBranch: (t: GitTarget, remote: string, name: string) => del<Job>(g(t, `/branches/${refPath(name)}`, `remote=${enc(remote)}`)),
+  renameBranch: (t: GitTarget, name: string, to: string) => post<GitStatus>(g(t, `/branches/${enc(name)}/rename`), { to }),
+  /** upstream "" removes it. */
+  setUpstream: (t: GitTarget, branch: string, upstream: string) => post<GitStatus>(g(t, '/upstream'), { branch, upstream }),
+  refs: (t: GitTarget) => get<GitRefs>(g(t, '/refs')),
+  deleteTag: (t: GitTarget, name: string) => del<GitStatus>(g(t, `/tags/${enc(name)}`)),
+  pushTag: (t: GitTarget, name: string, remote?: string) => post<Job>(g(t, `/tags/${enc(name)}/push`), remote ? { remote } : {}),
+  rebase: (t: GitTarget, onto: string, autostash = false) => post<GitOpStatus>(g(t, '/rebase'), { onto, autostash }),
+  compare: (t: GitTarget, a: string, b: string) => get<GitCompare>(g(t, '/compare', `a=${enc(a)}&b=${enc(b)}`)),
+  reflog: (t: GitTarget, limit = 100) => get<{ items: GitReflogEntry[] | null }>(g(t, '/reflog', `limit=${limit}`)).then(list),
+  conflict: (t: GitTarget, path: string) => get<GitConflict>(g(t, '/conflict', `path=${enc(path)}`)),
+  resolve: (t: GitTarget, path: string, take: 'ours' | 'theirs' | 'text', text?: string) => post<GitOpStatus>(g(t, '/resolve'), take === 'text' ? { path, take, text: text ?? '' } : { path, take }),
   suggest: (t: GitTarget, ps: string[] = []) => get<{ subject: string; source: string }>(g(t, '/suggest', ['ai=0', paths(ps)].filter(Boolean).join('&'))),
   suggestAI: (t: GitTarget, ps: string[] = [], staged = false) => get<Job>(g(t, '/suggest', ['ai=1', staged ? 'staged=1' : '', paths(ps)].filter(Boolean).join('&'))),
   selection: (t: GitTarget, paths: string[]) => put<{ paths: string[] }>(g(t, '/selection'), { paths }),

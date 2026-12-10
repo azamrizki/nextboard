@@ -166,11 +166,13 @@ The token stays in the `gh` keyring on that machine; the hub does not read it.
 
 Errors: `409 gh_missing`, `409 gh_auth`, `409 no_github_remote`, `502 gh_failed`. This section is not shown when `gh` is missing or the remote is not GitHub. Merge asks for confirmation.
 
-### 3.4 Command bar and branch card
+### 3.4 Command bar and Git tile
 
 The `git` step from API-orchestration §3.4: `commitPush` = commit the files last checked in the panel (or `all` when there is no panel state), then push; `commit` with a message; `push`; `pull`. Typed by the user → immediate, no confirmation; from the planner → `risky` confirmation.
 
-New node `branches` `{ "projectId": "p_…" }`: current branch, ahead/behind, number of changed files, ≤ 200 local branches; click = switch, "New branch", delete = `branch -d`, "Panel" opens the Git panel. In a project of several parts the card is about one part (`data.partId`), picked from rows of its parts (each with its repositories' state); the picked part's repositories are rows under it when it has several, as in §3.6. A project of one part shows only its repository rows, when it has several.
+Node `git` `{ "projectId": "p_…", "partId"?: "…" }`, the **Git tile** (`web/src/git/GitTile.tsx`): the branch with ahead/behind and the time of the last fetch, Fetch / Pull / Push / Commit, the changed files (the first 5, ticked; a tick for all) with a quick commit box (the Conventional Commits helpers when that skill is on, the suggest button), and the last 6 commits of all branches on their lanes with their branch and tag pills. A merge, rebase, cherry-pick or revert that stopped shows what it is, its conflicted files and the files merged cleanly, with **Resolve in Code**, **Continue** (once no conflict is left) and **Abort** (asks first; `POST …/git/operation/{continue|abort}`). **Open in Code** (header, footer, menu) opens the Git tab of the Code view on the same part and repository, on its conflicts during a conflict, else on its changes when there are some, else on All Commits. The header's menu and a right-click on the tile: Open in Code, Fetch, Pull, Push, Commit…, Copy branch name, Refresh, then what every card has. A tile under 300 px high shows only the branch, clean or the number of changes, and the last 3 commits, or one row per repository when its part has several. In a project of several parts the tile is about one part (`data.partId`), picked first from rows of its parts, then from a menu in its header; a part with several repositories picks one in the header too (§3.6). It reads `/git/status` and `/git/log?graph=1`, again after each `gitPart` event, like the Git panel. On a touch screen its buttons and rows are at least 40 px high.
+
+The Git tile replaced the **Branches card** (kind `branches`): the hub stores a node of that kind as `git`, when a board is loaded from disk or a snapshot and when a client puts one, and saves it so. A wire from a Git tile sends the project's branch list, as the Branches card did (API-orchestration §1).
 
 ### 3.5 Hub implementation (Phase 7 part A) — deviations and verification
 
@@ -231,7 +233,7 @@ A project folder may be a parent folder holding several repositories, with or wi
 - Without a name: 0 repositories → the old message; 1 repository → that repository automatically; ≥ 2 → refused with the list of names and nothing runs. Never commits to every repository.
 - Thread messages for a repository below the project folder start with its path: `app-a: Push done.`
 
-**Web:** the repository choice is kept per project in the browser and shared by the pill, the Git panel, the Branches card and Source Control in the Code studio. A part of two or more repositories lists them as **rows** (`git/RepoRows.tsx`: the folder, branch, ↑ ↓ and changed files, the chosen one marked), the same rows everywhere: under the Git panel's head in a project of one part, inside a part's section in a project of several, above the editor's Source control, and in the Branches card; no dropdown. A part of one repository or none shows no rows. Explorer decorations and the editor gutter follow the chosen repository only.
+**Web:** the repository choice is kept per project in the browser and shared by the pill, the Git panel, the Branches card and Source Control in the Code studio. A part of two or more repositories lists them as **rows** (`git/RepoRows.tsx`: the folder, branch, ↑ ↓ and changed files, the chosen one marked), the same rows everywhere: under the Git panel's head in a project of one part, inside a part's section in a project of several, above the editor's Source control; no dropdown (the Git tile picks its repository in its header). A part of one repository or none shows no rows. Explorer decorations and the editor gutter follow the chosen repository only.
 
 **A parent folder that is not a repository:**
 - Go to file reads every repository below it (≤ 5 levels, ≤ 50 repositories) through its own git, so its `.gitignore` applies. The rest goes through `find` with the prune list, `source` stays `walk`.
@@ -378,7 +380,7 @@ The hub scans each session's output (after stripping markers and ANSI) with `htt
 | `web` | `{ "url": "http://localhost:5173/", "previewId"?: "pv_…", "machineId"?: "local", "port"?: 5173, "tailnet"?: true, "realBrowser"?: true, "device": "fit"\|"desktop-1920"\|"desktop-2560"\|"desktop-3840"\|"phone-375"\|"phone-393"\|"phone-430"\|"phone-412"\|"phone-360" (other ids read as `fit`), "zoom": 100, "auto": false, "tabs"?: [{ "id", "url", "title" }], "activeTab"?: "…" }` |
 | `weblog` | `{ "previewId": "pv_…", "filter": "all"\|"errors"\|"network" }` |
 | `link` | `{ "url": "https://…", "title"?: "…" }` — an external site, opened in a new browser tab |
-| `branches` | §3.4 |
+| `git` | §3.4 (the old kind `branches` is stored as `git`) |
 | `document` | `{ "documentId": "doc_…", "versionId"?: "v_…" }` |
 
 New edges: `preview` (terminal → web, cyan), `log` (web → weblog). Device sizes: a fixed-size iframe + `transform: scale()`; zoom 50–250 % in steps of 10.
@@ -816,7 +818,7 @@ The **Ports** tab shows the TCP ports open on the project's machine, refreshed e
 
 **`@file` in Ask:** `@` suggests project files. For Quick answer, the file content goes along (at most 5 files, 20 KB per file) without showing in the conversation; an agent that has the project folder reads it itself from its path.
 
-**Commit graph in one tab:** the *Open graph* button or the palette's `Git: Open Commit Graph`, with columns for message, author, hash, date, and a filter that dims other rows without breaking the lanes.
+**Git tab:** a full Git client in one tab, laid out as Fork: refs on the left (Local Changes, All Commits, branches, remotes, tags, stashes, submodules, worktrees), the commit list with its lanes, and the selected commit's details and diff below; Local Changes stages by file, hunk or line and commits; a conflict is resolved in three panes. Opens from the palette (`Git: Open`, `Git: Open All Commits`), the activity bar, Source Control's header and the Git tile's *Open in Code*. A Commit graph tab saved before opens as the Git tab.
 
 ### 7.14 Laravel
 
@@ -1119,7 +1121,7 @@ Previews and their listeners are in memory only (the `web` nodes on the board ar
 
 ## 17. UX per client (what must be there)
 
-- **Web/desktop:** a GitHub pill at the bottom left (branch + changed count) → Git panel (`G`): an ahead/behind header + time of the last fetch, list of changes with checkboxes + All/None, diff per file, subject suggestion (icon), Commit & Push / Commit, Pull (when behind), Publish to GitHub (when there is no remote), Discard (confirmation), history of 100, a warning for files > 100 MB ("Keep off GitHub"); branch card. Web tile: localhost dial (common ports, a green dot when open), address bar, back/forward/reload, device size, zoom, tabs, "Open in new tab", a waiting-for-the-dev-server status; log card; automatic tiles with a cyan edge. Documents studio (choose the CLI, effort + median duration, type, streaming, version library, flowing/paged preview, PDF A4/Letter), Diagrams (generator panel + starters, a "drawing" card that can be stopped), Code (`tree` + CodeMirror, Find, status bar, manual save, drafts), Markdown (`D`: vault, Reading/Source/Graph, autosave), Skills (`S`: Installed/Starters, scope filter, skill page + lint, edit, new, run to a console), usage pill + popover (bars, reset, account/profile, raw view, token chart), Settings §12.
+- **Web/desktop:** a GitHub pill at the bottom left (branch + changed count) → Git panel (`G`): an ahead/behind header + time of the last fetch, list of changes with checkboxes + All/None, diff per file, subject suggestion (icon), Commit & Push / Commit, Pull (when behind), Publish to GitHub (when there is no remote), Discard (confirmation), history of 100, a warning for files > 100 MB ("Keep off GitHub"); Git tile. Web tile: localhost dial (common ports, a green dot when open), address bar, back/forward/reload, device size, zoom, tabs, "Open in new tab", a waiting-for-the-dev-server status; log card; automatic tiles with a cyan edge. Documents studio (choose the CLI, effort + median duration, type, streaming, version library, flowing/paged preview, PDF A4/Letter), Diagrams (generator panel + starters, a "drawing" card that can be stopped), Code (`tree` + CodeMirror, Find, status bar, manual save, drafts), Markdown (`D`: vault, Reading/Source/Graph, autosave), Skills (`S`: Installed/Starters, scope filter, skill page + lint, edit, new, run to a console), usage pill + popover (bars, reset, account/profile, raw view, token chart), Settings §12.
 - **Android:** Git status + Commit/Push/Pull from the project screen; document list (read, print PDF); compact usage in the header + reset notification; previews in a native `WebView` that loads the preview URL (certificate pinned with the hub fingerprint); mic for the command bar and terminal dictation.
 
 ## 18. Required test scenarios

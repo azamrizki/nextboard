@@ -3,7 +3,7 @@
 
 import type { Node } from '@xyflow/react';
 import type { BoardNode } from '../lib/types';
-import { isKnownKind } from './kinds';
+import { currentKind, isKnownKind } from './kinds';
 
 export interface TileData extends Record<string, unknown> {
   node: BoardNode;
@@ -24,7 +24,7 @@ const HEADER_DRAG: Record<string, string> = {
   memory: '.tile-head',
   web: '.tile-head',
   weblog: '.tile-head',
-  branches: '.tile-head',
+  git: '.tile-head',
   editor: '.wb-title, .editor-tile-dup, .editor-tile-loading',
   document: '.tile-head',
   app: '.tile-head',
@@ -100,7 +100,8 @@ export class FlowCache {
       if (prev && prev.node === n && prev.selected === selected && prev.dragging === drag && prev.editing === edit && prev.z === z) {
         c = prev;
       } else {
-        const type = isKnownKind(n.kind) ? (FLOW_TYPE[n.kind] ?? n.kind) : 'unsupported';
+        const kind = currentKind(n.kind);
+        const type = isKnownKind(kind) ? (FLOW_TYPE[kind] ?? kind) : 'unsupported';
         const flow: FlowNode = {
           id: n.id,
           type,
@@ -113,7 +114,7 @@ export class FlowCache {
           selected,
           dragging: drag,
           draggable: !n.locked && !edit,
-          dragHandle: HEADER_DRAG[n.kind],
+          dragHandle: HEADER_DRAG[kind],
           ariaLabel: undefined,
           zIndex: z,
           // group frames are selected through their header (BoardView), so a marquee over

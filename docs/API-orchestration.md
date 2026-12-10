@@ -27,9 +27,9 @@ Extends [API.md](API.md), [API-board.md](API-board.md) and [API-agents.md](API-a
 | `preview` | `terminal` → `web` | `{}`; a marker line, made by the hub when a URL is detected, or drawn by hand |
 | `log` | `web` → `weblog` | `{}`; the log card follows this page |
 
-**Content tiles** (`note`, `checklist`, `kanban`, `calendar`, `file`, `image`, `link`, `document`, `branches`, `web`, `weblog`): their content is sent to the agent at the end of the wire **once, when the wire is made**, and again only on request (the "Send to wired consoles" menu item, the "Send errors" button on the log card, or `POST /api/workspaces/{id}/tiles/{nodeId}/push`). A tile never uses an agent's turn by itself. Its text is marked as reference, not a task; page content is marked as data, not instructions. ≤ 20 000 characters.
+**Content tiles** (`note`, `checklist`, `kanban`, `calendar`, `file`, `image`, `link`, `document`, `git`, `web`, `weblog`): their content is sent to the agent at the end of the wire **once, when the wire is made**, and again only on request (the "Send to wired consoles" menu item, the "Send errors" button on the log card, or `POST /api/workspaces/{id}/tiles/{nodeId}/push`). A tile never uses an agent's turn by itself. Its text is marked as reference, not a task; page content is marked as data, not instructions. ≤ 20 000 characters.
 
-- `file`: the card's path and its copy. `image`: the image file's path (the agent is on This PC, so hub assets can be read too). `document`: the version the card shows, or the latest finished version. `branches`: the project's branch list.
+- `file`: the card's path and its copy. `image`: the image file's path (the agent is on This PC, so hub assets can be read too). `document`: the version the card shows, or the latest finished version. `git` (the Git tile; its old kind `branches` too): the project's branch list.
 - `weblog` and `web`: ≤ 50 most recent problems from the page log (errors, `console.error`, failed requests), without URL query strings. A new wire gets all of them; a repeat request gets only the ones new since the last send. `web` also sends its address.
 - `app`, `shape`, `line`, `ink` and `text` have no content that means anything as text, so they cannot be a wire source.
 

@@ -149,8 +149,8 @@ func (m *Manager) load(wid string) (*doc, bool) {
 }
 
 // clean validates nodes/edges loaded from disk or a snapshot, dropping
-// invalid ones, duplicate ids and stale terminal nodes. It reports whether
-// anything was dropped.
+// invalid ones, duplicate ids and stale terminal nodes, and renames old kinds.
+// It reports whether anything was dropped or renamed.
 func (d *doc) clean(nodes []*Node, edges []*Edge) bool {
 	changed := false
 	seen := map[string]bool{}
@@ -161,6 +161,9 @@ func (d *doc) clean(nodes []*Node, edges []*Edge) bool {
 		if err != nil || seen[n.ID] || (n.Kind == KindTerminal && (sids[n.sid] || !d.m.sessionOK(d.wid, n.sid))) {
 			changed = true
 			continue
+		}
+		if n.Kind != raw.Kind {
+			changed = true // a renamed kind: saved under its new name
 		}
 		seen[n.ID] = true
 		if n.sid != "" {

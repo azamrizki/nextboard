@@ -14,6 +14,7 @@ import type { Project, ProjectPart } from '../../lib/types';
 import type { FileListing, LaravelIndex } from '../api';
 import type { ProjectTask, ReviewSummary } from '../types';
 import type { GitHost } from './CommitGraph';
+import type { GitTabShow } from '../../git/tab/view';
 import type { LspHub } from './lsp';
 import type { monaco } from './monaco';
 import type { FileKey, Mount, ViewPaths } from './paths';
@@ -128,7 +129,8 @@ export interface PartServiceRegistry {
 export type PartSpecialView =
   | { kind: 'review'; part: string; session: string; /** relative to the part's folder, as the hub reports it */ path: string; agent: string }
   | { kind: 'history'; part: string; path: FileKey }
-  | { kind: 'graph'; part: string }
+  /** The Git tab (git/tab/GitTab.tsx): its part and repository; show and tick when it was asked for. */
+  | { kind: 'git'; part: string; repo?: string; show?: GitTabShow; tick?: number }
   | { kind: 'pr'; part: string; number: number; title: string; repo: string };
 
 /** A commit tab, now naming its part (id). */

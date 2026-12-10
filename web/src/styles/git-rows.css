@@ -1,5 +1,5 @@
 /* A part's repositories as rows (git/RepoRows.tsx): the same rows in the board's Git panel, the
-   editor's Source control and the Branches card, so they come with the component, wherever it is. */
+   editor's Source control and the Git tile, so they come with the component, wherever it is. */
 .git-part-toggle:focus-visible,
 .git-part-repo:focus-visible {
   outline: 2px solid var(--focus-ring-color);
@@ -69,13 +69,6 @@
 /* a project of one part with several repositories: its rows under the panel's head */
 .git-part-repos.git-repo-rows {
   margin-bottom: var(--s-3);
-  padding-left: 0;
-}
-/* the Branches card: its parts (or repositories) as rows above the branches, scrolling on their own */
-.branches-scope {
-  flex: 0 1 auto;
-  max-height: 45%;
-  overflow-y: auto;
   padding-left: 0;
 }
 .git-part-rows {

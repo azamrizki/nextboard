@@ -28,6 +28,8 @@ export const KNOWN_KINDS = [
   'web',
   'weblog',
   'link',
+  // the Git tile (docs/API-studio.md §3.4); 'branches' is its old kind, still read
+  'git',
   'branches',
   'editor',
   'document',
@@ -46,6 +48,14 @@ export type Kind = (typeof KNOWN_KINDS)[number];
 
 export function isKnownKind(k: string): k is Kind {
   return (KNOWN_KINDS as readonly string[]).includes(k);
+}
+
+/** Kinds that were renamed: the hub stores a node of the old kind under the new one. */
+const RENAMED_KINDS: Record<string, Kind> = { branches: 'git' };
+
+/** A node's kind as this client draws it: an old kind (data saved before a rename) is its new one. */
+export function currentKind(k: string): string {
+  return RENAMED_KINDS[k] ?? k;
 }
 
 // ---- small readers ----
@@ -456,7 +466,7 @@ export const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   web: { w: 960, h: 640 },
   weblog: { w: 460, h: 380 },
   link: { w: 320, h: 112 },
-  branches: { w: 320, h: 420 },
+  git: { w: 380, h: 580 },
   editor: { w: 1240, h: 780 },
   document: { w: 560, h: 640 },
   app: { w: 1200, h: 800 },
@@ -553,8 +563,9 @@ export function nodeLabel(n: BoardNode, project?: Project): string {
       return 'Console log';
     case 'link':
       return str(n.data.title) || str(n.data.url) || 'Link';
+    case 'git':
     case 'branches':
-      return 'Branches';
+      return 'Git';
     case 'editor':
       return project ? cardLabel(project, cardPlacement(n, project)) : 'Code editor';
     case 'document':

@@ -5,7 +5,6 @@
 
 import { useEffect, useSyncExternalStore, type ComponentType } from 'react';
 import type { NodeProps } from '@xyflow/react';
-import { BranchesTile } from '../../../git/BranchesTile';
 import type { FlowNode } from '../../../board/flow';
 import { CalendarTile } from '../../../board/tiles/CalendarTile';
 import { ChecklistTile } from '../../../board/tiles/ChecklistTile';
@@ -41,7 +40,6 @@ const TILES: Record<string, ComponentType<any>> = {
   note: NoteTile,
   credentials: CredentialsTile,
   database: DatabaseTile,
-  branches: BranchesTile,
   document: DocumentTile,
   file: FileTile,
   image: ImageTile,

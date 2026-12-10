@@ -79,7 +79,7 @@ type Sessions = Record<string, Pick<Session, 'root' | 'partId'> | undefined>;
 /**
  * Where a tile works, or null when it says nothing (a note, a shape): a console by its session,
  * an editor card by data.part, a file or folder card by the part holding its path on its machine,
- * a web tile or a branches card by data.partId, a group when all its members agree.
+ * a web tile or a Git tile by data.partId, a group when all its members agree.
  */
 export function placementOfNode(node: BoardNode | null | undefined, project: Project, sessions: Sessions, nodes: BoardNode[] = []): Placement | null {
   if (!node) return null;
@@ -98,6 +98,7 @@ export function placementOfNode(node: BoardNode | null | undefined, project: Pro
       return pt ? { partId: pt.id } : null;
     }
     case 'web':
+    case 'git':
     case 'branches':
     case 'app': {
       const id = typeof d.partId === 'string' ? d.partId : '';

@@ -53,6 +53,7 @@ import {
 import { toolPerArg, type ToolKind } from './toolKinds';
 import type { RightTab } from './persist';
 import { store } from '../../store';
+import { asGitView, GIT_TAB_ID, type GitTabShow } from '../../git/tab/view';
 
 export { DEFAULT_EDITOR_PREFS, MAX_EDIT, MAX_VIEW };
 export type { Doc, Edge, EditorPrefs, GitMark, MdView, PanelView, SearchState, SideView };
@@ -98,11 +99,13 @@ export interface CommitTab {
 export type SpecialView =
   | { kind: 'review'; part?: string; session: string; path: string; agent: string }
   | { kind: 'history'; part?: string; path: string }
+  | { kind: 'git'; part?: string; repo?: string; show?: GitTabShow }
+  /** The Commit graph the Git tab replaced: opens the Git tab on All Commits. */
   | { kind: 'graph'; part?: string }
   | { kind: 'pr'; part?: string; number: number; title: string; repo: string };
 
 const viewId = (v: PartSpecialView) =>
-  v.kind === 'review' ? `review:${v.part}:${v.session}:${v.path}` : v.kind === 'history' ? `history:${v.path}` : v.kind === 'pr' ? `pr:${v.part}:${v.repo}:${v.number}` : `graph:${v.part}`;
+  v.kind === 'review' ? `review:${v.part}:${v.session}:${v.path}` : v.kind === 'history' ? `history:${v.path}` : v.kind === 'pr' ? `pr:${v.part}:${v.repo}:${v.number}` : GIT_TAB_ID;
 
 export interface Tab {
   id: string;
@@ -545,6 +548,7 @@ export class Workspace implements ViewApi, PartView {
       const id = this.freeId(toolTabId(t.tool.kind, t.tool.arg), taken);
       return { id, path: '', tool: { ...t.tool }, preview: false };
     }
+    if (t.view) return { id: this.freeId(GIT_TAB_ID, taken), path: '', view: { kind: 'git', part: t.view.part ?? '', ...(t.view.repo ? { repo: t.view.repo } : {}) }, preview: false };
     return { id: tabId(t.path), path: t.path as FileKey, preview: t.preview };
   }
 
@@ -851,8 +855,14 @@ export class Workspace implements ViewApi, PartView {
         const active = g.tabs.find((t) => t.id === g.active);
         return {
           tabs: g.tabs
-            .filter((t) => !t.diff && !t.commit && !t.view)
-            .map((t): PersistedTab => (t.tool ? { path: '', preview: false, tool: { ...t.tool }, ...flags(t) } : { path: t.path, preview: t.preview, pane: t.pane, ...(t.board ? { board: true } : {}), ...flags(t) })),
+            .filter((t) => !t.diff && !t.commit && (!t.view || t.view.kind === 'git'))
+            .map((t): PersistedTab =>
+              t.tool
+                ? { path: '', preview: false, tool: { ...t.tool }, ...flags(t) }
+                : t.view?.kind === 'git'
+                  ? { path: '', preview: false, view: { kind: 'git', part: t.view.part, ...(t.view.repo ? { repo: t.view.repo } : {}) }, ...flags(t) }
+                  : { path: t.path, preview: t.preview, pane: t.pane, ...(t.board ? { board: true } : {}), ...flags(t) },
+            ),
           // a tool by its id as it is made again (its argument now)
           active: active?.tool ? toolTabId(active.tool.kind, active.tool.arg) : g.active?.startsWith('diff:') ? null : g.active,
         };
@@ -1654,6 +1664,11 @@ export class Workspace implements ViewApi, PartView {
 
   /** A view of its own in a tab; its part is the one named, else the file's (history), else the active one. */
   openView(view: SpecialView | PartSpecialView, o: { pin?: boolean } = {}) {
+    const git = asGitView(view);
+    if (git) {
+      this.openGit(git);
+      return;
+    }
     let part = view.part;
     let v = view;
     if (view.kind === 'history') {
@@ -1664,6 +1679,32 @@ export class Workspace implements ViewApi, PartView {
     }
     const full = { ...v, part: part || this.activePart.partId } as PartSpecialView;
     this.placeTab(viewId(full), { path: '', view: full }, !!o.pin);
+  }
+
+  /**
+   * The Git tab (git/tab/GitTab.tsx), focused, wherever it is: one per view, pinned. Asked for
+   * again, it follows the part, repository and show named (its tick goes up).
+   */
+  openGit(o: { part?: string; repo?: string; show?: GitTabShow } = {}) {
+    const part = o.part && this.parts.some((p) => p.partId === o.part) ? o.part : undefined;
+    for (const [gi, g] of this.groups.entries()) {
+      const tab = g.tabs.find((t) => t.view?.kind === 'git');
+      if (!tab || tab.view?.kind !== 'git') continue;
+      const was = tab.view;
+      tab.view = {
+        kind: 'git',
+        part: part ?? was.part,
+        ...(o.repo !== undefined ? (o.repo ? { repo: o.repo } : {}) : was.repo ? { repo: was.repo } : {}),
+        ...(o.show ? { show: o.show } : {}),
+        tick: (was.tick ?? 0) + 1,
+      };
+      tab.preview = false;
+      this.activeGroup = gi;
+      this.activate(gi, tab.id);
+      return;
+    }
+    const view: PartSpecialView = { kind: 'git', part: part ?? this.activePart.partId, ...(o.repo ? { repo: o.repo } : {}), ...(o.show ? { show: o.show } : {}), tick: 1 };
+    this.placeTab(GIT_TAB_ID, { path: '', view }, true);
   }
 
   /** Close a tab that shows no file, wherever it is. */

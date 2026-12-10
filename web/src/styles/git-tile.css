@@ -1,0 +1,420 @@
+/* Git tile on the board (git/GitTile.tsx): a repository's summary that opens into the Git tab. */
+
+.tile-git {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  border: var(--hairline) solid var(--tile-border);
+  background: var(--tile-bg);
+  box-shadow: var(--tile-shadow), var(--glass-highlight);
+}
+.tile-git.selected {
+  box-shadow: var(--ring-selected), var(--e-2);
+}
+/* a merge or rebase that stopped wants a hand */
+.tile-git:has(.gt-op) {
+  box-shadow: var(--ring-needs-you);
+}
+.tile-git.selected:has(.gt-op) {
+  box-shadow: var(--ring-needs-you-selected);
+}
+.tile-git.tile-in-tab {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* the word Git stays whole; where it is shortens first */
+.tile-git .tile-title {
+  flex-shrink: 0;
+}
+.gt-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  overflow: hidden;
+}
+.gt-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 140px;
+  min-width: 0;
+  height: var(--s-6);
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.gt-pick:hover {
+  background: var(--surface-hover);
+}
+.gt-pick svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+
+.gt-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3) var(--s-3);
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: auto;
+}
+.gt-body .tile-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.gt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+}
+
+/* branch, ahead / behind, last fetch */
+.gt-branch {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.gt-branch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.gt-branch-name svg {
+  flex: 0 0 auto;
+  width: var(--fs-md);
+  height: var(--fs-md);
+  color: var(--wb-lane-0);
+}
+.gt-branch-name.is-detached svg {
+  color: var(--c-warning);
+}
+.gt-ab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: var(--s-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+.gt-ab .is-ahead {
+  color: var(--tint-success-text);
+}
+.gt-ab .is-behind {
+  color: var(--wb-lane-0);
+}
+.gt-fetched {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gt-tag {
+  flex: 0 0 auto;
+  padding: 1px var(--s-2);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+}
+.gt-tag.is-clean {
+  color: var(--tint-success-text);
+  border-color: var(--tint-success-border);
+}
+
+/* Fetch / Pull / Push / Commit */
+.gt-acts {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-1);
+}
+.gt-acts .btn {
+  min-width: 0;
+  justify-content: center;
+}
+.gt-n {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-hover);
+  font-size: 11px;
+}
+
+/* sections: changes, conflicts, recent commits */
+.gt-sec {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gt-sec-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--s-5);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.gt-sec-h .spacer + span {
+  font-weight: var(--fw-regular);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.gt-none {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gt-files {
+  display: flex;
+  flex-direction: column;
+}
+.gt-file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-sm);
+}
+label.gt-file-row {
+  cursor: pointer;
+}
+label.gt-file-row:hover {
+  background: var(--surface-hover);
+}
+.gt-file-row input,
+.gt-all {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.gt-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+}
+.gt-file-dir {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gt-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: inline-flex;
+  gap: var(--s-1);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.gt-count .is-add {
+  color: var(--diff-add);
+}
+.gt-count .is-del {
+  color: var(--diff-del);
+}
+.gt-more {
+  align-self: flex-start;
+  padding: 2px var(--s-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.gt-more span {
+  color: var(--text-2);
+}
+.gt-more:hover span {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* the quick commit */
+.gt-commit {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+}
+.gt-commit-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.gt-commit-row .control {
+  min-width: 0;
+}
+
+/* a merge, rebase or cherry-pick that stopped */
+.gt-op {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: var(--hairline) solid var(--tint-warning-border);
+  border-radius: var(--r-md);
+  background: var(--tint-warning-bg);
+  color: var(--text);
+}
+.gt-op-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.gt-op-head svg {
+  flex: 0 0 auto;
+  width: var(--fs-md);
+  height: var(--fs-md);
+  color: var(--tint-warning-text);
+}
+.gt-op-head .mono {
+  font-size: var(--fs-xs);
+}
+.gt-op-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.gt-op-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+/* the last commits on their lanes */
+.gt-graph {
+  display: flex;
+  flex-direction: column;
+}
+.gt-commit-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  height: 24px;
+}
+.gt-graph-cell {
+  flex: 0 0 auto;
+  display: block;
+  overflow: hidden;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.gt-graph-head {
+  fill: none;
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+.gt-commit-subject {
+  flex: 1 1 0;
+  min-width: 40px;
+  color: var(--text);
+}
+.gt-commit-time {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gt-refs {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.gt-ref {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border: var(--hairline) solid color-mix(in srgb, var(--lane) 55%, transparent);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--lane) 16%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.gt-ref svg {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  color: var(--lane);
+}
+.gt-ref.is-head {
+  background: color-mix(in srgb, var(--lane) 38%, transparent);
+  border-color: var(--lane);
+  font-weight: var(--fw-semibold);
+}
+.gt-ref.is-more {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.gt-repos {
+  padding-left: 0;
+}
+.gt-foot .gt-job {
+  min-width: 0;
+}
+
+/* a finger: rows and buttons of at least 40 px */
+.gt-body.is-touch .btn,
+.gt-body.is-touch .gt-pick,
+.gt-body.is-touch .gt-more {
+  min-height: 40px;
+}
+.gt-body.is-touch .gt-file-row {
+  min-height: 40px;
+}
+.gt-body.is-touch input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+.gt-body.is-touch .gt-commit-line {
+  height: 32px;
+}
+.gt-body.is-touch ~ .gt-foot .btn {
+  min-height: 40px;
+}

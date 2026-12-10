@@ -5,7 +5,7 @@ import { expect, test } from './hub';
 
 // A part that holds several repositories (docs/API-studio.md §3.6, DESIGN.md §3.5 Git): its
 // repositories are rows, as inside a part's section of a project in several parts, in the
-// board's Git panel, the editor's Source control and the Branches card. No dropdown.
+// board's Git panel and the editor's Source control. No dropdown. The Git tile picks them in its header.
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } }).trim();
 
@@ -69,7 +69,7 @@ test('the editor’s Source control lists a part’s repositories as rows', asyn
   await expect(page.locator('.wb-view')).toContainText('style.css', { timeout: 15_000 });
 });
 
-test('the Branches card picks its part and repository from rows', async ({ page, hub }) => {
+test('the Git tile picks its part, then its repository, and an old Branches card is one', async ({ page, hub }) => {
   const p = await hub.project('Branch rows');
   repo(p.path, { 'api.go': 'package api\n' }, 'api base');
   const front = `${p.path}-front`;
@@ -79,22 +79,30 @@ test('the Branches card picks its part and repository from rows', async ({ page,
   const first = (await hub.call('GET', '/api/projects')).find((x: any) => x.id === p.id).parts[0];
   await hub.call('PATCH', `/api/projects/${p.id}/parts/${first.id}`, { name: 'Api' });
   await hub.call('POST', `/api/projects/${p.id}/parts`, { name: 'Front', machineId: 'local', path: front });
-  await hub.ops(p.wid, [{ op: 'put', node: { id: 'n_brch00rep01', kind: 'branches', x: 0, y: 0, w: 360, h: 520, data: {} } }]);
+  // the kind of the old Branches card: the hub keeps it as a Git tile
+  await hub.ops(p.wid, [{ op: 'put', node: { id: 'n_brch00rep01', kind: 'branches', x: 0, y: 0, w: 380, h: 580, data: {} } }]);
   await page.goto(`/p/${p.id}/w/${p.wid}`);
   const card = page.locator('.react-flow__node[data-id="n_brch00rep01"]');
+  await expect(card.locator('.tile-git')).toBeVisible({ timeout: 20_000 });
   const parts = card.getByRole('list', { name: 'Parts' });
   await expect(parts.getByRole('button', { name: /^Api/ })).toBeVisible({ timeout: 20_000 });
   await expect(card.getByRole('combobox')).toHaveCount(0);
-  await expect(card).toContainText('Pick the part whose branches this card shows.');
-  // a part of one repository: its branch, no rows under it
+  await expect(card).toContainText(`Pick the part of ${p.name} this tile shows.`);
   await expect(parts.getByRole('button', { name: /^Front/ })).toContainText('2 repositories');
+  // a part of one repository: its branch and commits, no repository to pick
   await parts.getByRole('button', { name: /^Api/ }).click();
-  await expect(card.getByRole('list', { name: 'Local branches' })).toContainText('main', { timeout: 15_000 });
-  await expect(card.getByRole('list', { name: 'Repositories of Api' })).toHaveCount(0);
-  // a part of two: its repositories under it, and the branches of the one picked
-  await parts.getByRole('button', { name: /^Front/ }).click();
-  const repos = card.getByRole('list', { name: 'Repositories of Front' });
-  await expect(repos.getByRole('button')).toHaveCount(2, { timeout: 15_000 });
-  await repos.getByRole('button', { name: /^docs/ }).click();
-  await expect(card.getByRole('list', { name: 'Local branches' })).toContainText('drafts', { timeout: 15_000 });
+  await expect(card.locator('.gt-branch')).toContainText('main', { timeout: 15_000 });
+  await expect(card.getByRole('list', { name: 'Last commits' })).toContainText('api base');
+  await expect(card.getByRole('button', { name: /^Repository:/ })).toHaveCount(0);
+  // a part of two: the header picks the repository
+  await card.getByRole('button', { name: 'Part: Api' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Front' }).click();
+  const pick = card.getByRole('button', { name: /^Repository:/ });
+  await expect(pick).toBeVisible({ timeout: 15_000 });
+  await pick.click();
+  await page.getByRole('menuitemcheckbox', { name: 'docs' }).click();
+  await expect(card.getByRole('button', { name: 'Repository: docs' })).toBeVisible();
+  await expect(card.getByRole('list', { name: 'Last commits' })).toContainText('docs base', { timeout: 15_000 });
+  const node = (await hub.call('GET', `/api/workspaces/${p.wid}/board`)).nodes.find((n: any) => n.id === 'n_brch00rep01');
+  expect(node.kind).toBe('git');
 });

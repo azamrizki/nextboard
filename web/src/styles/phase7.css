@@ -77,7 +77,6 @@
 .tile-web,
 .tile-weblog,
 .tile-link,
-.tile-branches,
 .tile-document,
 .tile-app {
   display: flex;
@@ -91,7 +90,6 @@
 .tile-web.selected,
 .tile-weblog.selected,
 .tile-link.selected,
-.tile-branches.selected,
 .tile-document.selected,
 .tile-app.selected {
   box-shadow: var(--ring-selected), var(--e-2);
@@ -466,22 +464,7 @@
   color: var(--text-3);
 }
 
-/* ---- branches card ---- */
-.branches-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  padding: var(--s-3);
-  overflow: hidden;
-}
-.branches-now {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-}
+/* ---- a branch badge (Git panel, rows of repositories) ---- */
 .git-branch {
   display: inline-flex;
   align-items: center;
@@ -494,76 +477,6 @@
   width: var(--fs-sm);
   height: var(--fs-sm);
 }
-.branch-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-.branch-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
-}
-.branch-switch {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: var(--h-menu-item);
-  padding: 0 var(--s-2);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.branch-switch svg {
-  flex: 0 0 auto;
-  width: var(--fs-md);
-  height: var(--fs-md);
-}
-.branch-switch:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.branch-row.is-current .branch-switch {
-  color: var(--text);
-  background: var(--selected-bg);
-  cursor: default;
-}
-.branch-row.is-current .branch-switch svg {
-  color: var(--c-success);
-}
-.branch-del {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-content: center;
-  width: var(--h-icon-btn-sm);
-  height: var(--h-icon-btn-sm);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-}
-.branch-del svg {
-  width: var(--size-icon);
-  height: var(--size-icon);
-}
-.branch-del:hover:not(:disabled) {
-  background: var(--danger-ghost-hover);
-  color: var(--c-danger-300);
-}
-.branch-switch:focus-visible,
-.branch-del:focus-visible {
-  outline: 2px solid var(--focus-ring-color);
-  outline-offset: -2px;
-}
-
 /* ---- document card ---- */
 .doc-tile-body {
   flex: 1 1 auto;

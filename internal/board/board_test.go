@@ -543,3 +543,43 @@ func TestRestoreKeepsEverySafetyCopy(t *testing.T) {
 		t.Fatalf("the copy holding the note is gone: %+v", list)
 	}
 }
+
+// The branches card became the Git tile: an old node, on disk or from an older client, is a git node.
+func TestBranchesNodeBecomesGit(t *testing.T) {
+	dir := t.TempDir()
+	f := newFixture(t, dir)
+	put := func(id string) Op {
+		return Op{Op: "put", Node: &Node{ID: id, Kind: "branches", X: 0, Y: 0, W: 320, H: 420, Data: json.RawMessage(`{"projectId":"p_ab12cd34ef","partId":"pt_web"}`)}}
+	}
+	f.mustApply(put("n_branch01"))
+	if n := f.board().Nodes[0]; n.Kind != "git" || dataMap(t, n)["partId"] != "pt_web" {
+		t.Fatalf("put: kind %q data %v", n.Kind, dataMap(t, n))
+	}
+	if n := f.lastSent().ops[0].Node; n.Kind != "git" {
+		t.Fatalf("sent kind %q", n.Kind)
+	}
+
+	// a board saved before the rename
+	f.m.Flush()
+	path := f.st.Path("boards", wid+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(raw), `"kind":"git"`, `"kind":"branches"`, 1)
+	if old == string(raw) {
+		t.Fatal("saved board has no git node")
+	}
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m2 := f.manager()
+	b, err := m2.Get(wid)
+	if err != nil || len(b.Nodes) != 1 || b.Nodes[0].Kind != "git" || dataMap(t, b.Nodes[0])["projectId"] != "p_ab12cd34ef" {
+		t.Fatalf("reload: %v %+v", err, b.Nodes)
+	}
+	m2.Flush()
+	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), `"branches"`) {
+		t.Fatal("the renamed kind was not saved")
+	}
+}

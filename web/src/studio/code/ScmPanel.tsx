@@ -199,6 +199,7 @@ function PartScm({ ws, part, grouped = false }: { ws: Workspace; part: PartServi
     <div className={shellClass}>
       <header className={grouped ? 'wb-scm-tools' : 'wb-view-head'}>
         {grouped ? <span className="spacer" /> : <h2 className="truncate">Source control</h2>}
+        <Button size="sm" variant="ghost" iconOnly icon="branch" aria-label="Open Git tab" title="Open Git tab" onClick={() => ws.openGit({ part: part.partId, show: 'changes' })} />
         <Button size="sm" variant="ghost" iconOnly icon="refresh" aria-label="Refresh" title="Refresh" onClick={() => void studioStore.loadGitRepos(part.ref, true).then(() => part.refreshGit())} />
         <Button size="sm" variant="ghost" iconOnly icon="arrowDown" aria-label="Pull" title="Pull" loading={busy === 'pull'} disabled={!!busy || !st?.hasRemote} onClick={() => void job('pull', () => gitApi.pull(target))} />
         <Button size="sm" variant="ghost" iconOnly icon="arrowUp" aria-label="Push" title={st?.ahead ? `Push ${st.ahead} commit${st.ahead === 1 ? '' : 's'}` : 'Push'} loading={busy === 'push'} disabled={!!busy || !st?.hasRemote} onClick={() => void job('push', () => gitApi.push(target, !st?.upstream))} />

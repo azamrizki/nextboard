@@ -77,6 +77,7 @@ const KIND_ICON: Record<string, IconName> = {
   weblog: 'terminal',
   file: 'fileCode',
   code: 'code',
+  git: 'branch',
   branches: 'branch',
   image: 'image',
   note: 'note',

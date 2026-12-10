@@ -35,6 +35,11 @@ var kindRe = regexp.MustCompile(`^[a-z][a-zA-Z0-9_-]{0,31}$`)
 // KindTerminal nodes are created and removed by the hub only.
 const KindTerminal = "terminal"
 
+// renamedKinds are kinds that were renamed: a node of the old kind, from disk, a
+// snapshot or an older client, is stored under the new one. The branches card
+// became the Git tile.
+var renamedKinds = map[string]string{"branches": "git"}
+
 // Node is one tile on the board. Nodes are immutable once stored: every
 // change replaces the pointer, so readers may marshal outside the lock.
 type Node struct {
@@ -164,6 +169,9 @@ func prepare(in *Node) (*Node, error) {
 	}
 	if !kindRe.MatchString(n.Kind) {
 		return nil, invalid("invalid node kind: %q", n.Kind)
+	}
+	if k, ok := renamedKinds[n.Kind]; ok {
+		n.Kind = k
 	}
 	if err := (Rect{n.X, n.Y, n.W, n.H}).Validate(); err != nil {
 		return nil, err

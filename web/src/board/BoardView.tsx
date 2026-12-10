@@ -110,7 +110,7 @@ import { NoteTile } from './tiles/NoteTile';
 import { ShapeTile } from './tiles/ShapeTile';
 import { TextTile } from './tiles/TextTile';
 import { UnsupportedTile } from './tiles/UnsupportedTile';
-import { BranchesTile } from '../git/BranchesTile';
+import { GitTile } from '../git/GitTile';
 import { EditorTile } from './tiles/EditorTile';
 import { GitPill } from '../git/GitPill';
 import { DocumentTile } from '../studio/documents/DocumentTile';
@@ -172,7 +172,7 @@ const NODE_TYPES: NodeTypes = {
   web: WebTile,
   weblog: WebLogTile,
   link: LinkTile,
-  branches: BranchesTile,
+  git: GitTile,
   editor: EditorTile,
   document: DocumentTile,
   app: AppTile,
@@ -1189,16 +1189,16 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
   }, []);
 
   const togglePanel = (p: Exclude<typeof panel, null>) => ui.set({ panel: panel === p ? null : p });
-  /** A web tile (empty = port dial) or the branches card, placed like other inserts. */
+  /** A web tile (empty = port dial) or the Git tile, placed like other inserts. */
   const insertNode = useCallback(
-    (kind: 'web' | 'branches' | 'app' | 'editor', at?: { x: number; y: number }, url = '', appData?: Record<string, unknown>) => {
+    (kind: 'web' | 'git' | 'app' | 'editor', at?: { x: number; y: number }, url = '', appData?: Record<string, unknown>) => {
       if (ui.get().tool !== 'select') ui.set({ tool: 'select' });
       const size = DEFAULT_SIZE[kind];
       const rect = at
         ? { x: at.x - size.w / 2, y: at.y - size.h / 2, w: size.w, h: size.h }
         : placeNear(ctl.nodes.filter((n) => n.kind !== 'ink').map(rectOf), viewCenter(), size.w, size.h);
       // several parts: a web tile shows the dev server of the default "Place in" part (the root's
-      // is on This PC); a branches card is about that part (v0.9.0-beta.2)
+      // is on This PC); a Git tile is about that part (v0.9.0-beta.2)
       const place = isMultiPart(ctl.project) ? defaultPlacement(ctl.project, focusedPlace(), lastPlacement(ctl.project)) : null;
       const partId = place && !isRoot(place) ? place.partId : undefined;
       const node =
@@ -1208,7 +1208,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
             ? ctl.make('app', rect, appData ?? {})
             : kind === 'editor'
               ? ctl.make('editor', rect, appData ?? {})
-              : ctl.make('branches', rect, { projectId: project.id, ...(partId ? { partId } : {}) });
+              : ctl.make('git', rect, { projectId: project.id, ...(partId ? { partId } : {}) });
       ctl.addNodes([node]);
       // a big tile that landed (partly) outside the view gets framed
       const box = canvasRef.current?.getBoundingClientRect();
@@ -1356,7 +1356,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
     { icon: 'memoryCard', label: 'Memory tile', onClick: () => insertAt('memory') },
     { icon: 'globe', label: 'Web page', onClick: () => insertNode('web') },
     { icon: 'monitor', label: 'Desktop app', onClick: () => ui.set({ appPicker: {} }) },
-    { icon: 'branch', label: 'Branches card', onClick: () => insertNode('branches') },
+    { icon: 'branch', label: 'Git', onClick: () => insertNode('git') },
   ];
   /** A phone's rail is short: what it leaves out is here, with the board's own tools. */
   const phoneTools: InsertItem[] = phone
@@ -1596,7 +1596,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
     { icon: 'key', label: 'Credentials', onSelect: () => insertAt('credentials', at) },
     { icon: 'database', label: 'Database', onSelect: () => insertAt('database', at) },
     { icon: 'fileCode', label: 'File from project', onSelect: () => ui.set({ filePicker: at }) },
-    { icon: 'branch', label: 'Branches card', onSelect: () => insertNode('branches', at) },
+    { icon: 'branch', label: 'Git', onSelect: () => insertNode('git', at) },
     { icon: 'memoryCard', label: 'Memory tile', onSelect: () => insertAt('memory', at) },
     { icon: 'orchestrator', label: 'Orchestrator card', onSelect: () => insertAt('orchestrator', at) },
     { icon: 'flag', label: 'Mission tile', onSelect: () => insertAt('mission', at) },

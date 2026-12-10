@@ -13,6 +13,7 @@
 import { fromRow, fromSaved, leaves, prune, readSaved, toSaved, type SavedGrid } from './grid';
 import { asFileKey, cleanAbs, fileKey, keyUnder, PERSIST_VERSION, storedPaths, type FileKey } from './paths';
 import { isToolKind, type ToolKind } from './toolKinds';
+import { asGitView, GIT_TAB_ID, isGitTabId } from '../../git/tab/view';
 
 export type SideView = 'files' | 'search' | 'scm' | 'review' | 'debug' | 'laravel' | 'extensions' | 'databases' | 'agents' | 'settings';
 export type PanelView = 'terminal' | 'problems' | 'output' | 'debug' | 'tasks' | 'ports';
@@ -49,6 +50,8 @@ export interface PersistedTab {
   tool?: { kind: ToolKind; arg?: string };
   /** Of a pane: a board's console shown in the editor (its close never stops it). */
   board?: boolean;
+  /** The Git tab (git/tab/view.ts), with its part and repository; the old Commit graph reads as one. */
+  view?: { kind: 'git'; part?: string; repo?: string };
   /** Saved only when set: a state from before pins and locks reads as neither. */
   pinned?: boolean;
   locked?: boolean;
@@ -133,6 +136,7 @@ export const toolTabId = (kind: ToolKind, arg?: string) => (kind === 'browser' ?
 function readTabId(raw: string | null | undefined, read: (raw: string) => FileKey | null): string | null {
   if (!raw) return null;
   if (raw.startsWith(PANE) || raw.startsWith(TOOL)) return raw;
+  if (isGitTabId(raw)) return GIT_TAB_ID;
   if (raw.startsWith('diff:')) return null;
   return read(raw);
 }
@@ -149,6 +153,8 @@ export function readState(saved: Partial<Persisted> | null | undefined, legacyMa
     tabs: (Array.isArray(g?.tabs) ? g.tabs : []).flatMap((t): PersistedTab[] => {
       if (!t || typeof t !== 'object') return [];
       if (t.pane) return [{ path: '', preview: false, pane: t.pane, ...(t.board === true ? { board: true } : {}), ...flagsOf(t) }];
+      const git = asGitView(t.view);
+      if (git) return [{ path: '', preview: false, view: { kind: 'git', ...(git.part ? { part: git.part } : {}), ...(git.repo ? { repo: git.repo } : {}) }, ...flagsOf(t) }];
       if (t.tool) return isToolKind(t.tool.kind) ? [{ path: '', preview: false, tool: { kind: t.tool.kind, ...(typeof t.tool.arg === 'string' && t.tool.arg ? { arg: t.tool.arg } : {}) }, ...flagsOf(t) }] : [];
       const k = typeof t.path === 'string' ? read(t.path) : null;
       return k ? [{ path: k, preview: !!t.preview, ...flagsOf(t) }] : [];

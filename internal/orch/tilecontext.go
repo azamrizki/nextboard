@@ -32,7 +32,7 @@ const (
 // contentTiles hold something an agent can read. A desktop app shows pixels only, and
 // drawings mean nothing as text.
 var contentTiles = map[string]bool{"note": true, "checklist": true, "kanban": true, "calendar": true, "file": true,
-	"image": true, "link": true, "document": true, "branches": true, "web": true, "weblog": true}
+	"image": true, "link": true, "document": true, "git": true, "branches": true, "web": true, "weblog": true}
 
 var (
 	ErrTileNotFound   = errors.New("tile not found on this board")
@@ -196,7 +196,7 @@ func (s *Service) tileText(kind string, d tileData, projectID string, since int6
 		label, body = "a file", fileText(d)
 	case "image":
 		label, body = "an image", s.imageText(d)
-	case "branches":
+	case "git", "branches": // the Git tile; branches is its old kind
 		text, err := s.hub.BranchesText(firstNonEmpty(d.str("projectId"), projectID))
 		if err != nil {
 			return "", 0, err

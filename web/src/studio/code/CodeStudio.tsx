@@ -754,7 +754,8 @@ function Workbench({
       { id: 'bookmarks.next', label: 'Bookmarks: Next', keys: 'Mod+Alt+L', icon: 'arrowDown', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, 1) },
       { id: 'bookmarks.prev', label: 'Bookmarks: Previous', keys: 'Mod+Alt+J', icon: 'arrowUp', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, -1) },
       { id: 'bookmarks.list', label: 'Bookmarks: List', icon: 'bookmark', run: () => listBookmarks(ws) },
-      { id: 'git.graph', label: 'Git: Open Commit Graph', icon: 'branch', run: () => ws.openView({ kind: 'graph' }, { pin: true }) },
+      { id: 'git.open', label: 'Git: Open', icon: 'branch', run: () => ws.openGit({ show: 'changes' }) },
+      { id: 'git.graph', label: 'Git: Open All Commits', icon: 'branch', run: () => ws.openGit({ show: 'all' }) },
       { id: 'file.localHistory', label: 'File: Local History', icon: 'history', run: () => doc && ws.openView({ kind: 'history', path: doc.path }) },
       ...(hasNative('gitlens')
         ? ([
@@ -1330,7 +1331,7 @@ function Workbench({
             >
               <Icon name="users" />
             </button>
-            <button type="button" className="wb-activity-btn" aria-label="Commit graph" title="Commit graph" onClick={() => ws.openView({ kind: 'graph' }, { pin: true })}>
+            <button type="button" className="wb-activity-btn" aria-label="Git" title="Git" onClick={() => ws.openGit({ show: 'all' })}>
               <Icon name="branch" />
             </button>
             <span className="spacer" />

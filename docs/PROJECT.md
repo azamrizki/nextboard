@@ -282,7 +282,7 @@ Since decision 10, agent CLIs stay on This PC; on a server they work through hub
 | `orchestrator` | A directing card with its own thread |
 | `memory` | A lego-like memory stack: the project is always on, blocks from all projects or another project are added; wired to a console, group, orchestrator, or editor |
 | `web`, `weblog`, `link` | Preview or a real browser; console and network log; link card |
-| `branches` | Branches, ahead/behind, switch, create, delete |
+| `git` | Git tile: branch, ahead/behind, Fetch/Pull/Push, quick commit, last commits, merge conflicts; opens the Git tab (old kind `branches`) |
 | `document` | A document from the Documents studio |
 | `editor` | Code workbench, one per board |
 | `app` | A This PC desktop app |
@@ -463,7 +463,7 @@ The `/memory` page is a galaxy (visual reference: Obsidian's graph), with a list
 
 ### 5.11 Git
 
-The Git panel (`G`), a pill at the bottom left, the branch card, and Source Control in the workbench. Runs on the project's machine, over SSH too.
+The Git panel (`G`), a pill at the bottom left, the Git tile, and Source Control in the workbench. Runs on the project's machine, over SSH too.
 
 - **Status and diff:** renames, untracked files, conflicts, an ahead/behind summary without automatic fetch, a warning for files > 100 MiB.
 - **Commit:** selected paths or all; the user's own hooks still run; the sparkle button writes a Conventional Commits message: a CLI reads the diff of the changed files, or an instant subject from the file names when the CLI is turned off or fails; `422 git_identity` when the identity is not set.

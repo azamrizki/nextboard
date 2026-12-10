@@ -14,10 +14,6 @@ import { formatDateTime } from '../../lib/format';
 import { gitApi } from '../api';
 import type { GitCommit, GitRef, GitStatus, GitTarget } from '../types';
 import { layoutGraph, refPills, type GraphRow } from './commitGraph';
-import { useWs } from './useWs';
-import { gitHostOf } from './partGit';
-import type { PartService } from './partsvc';
-import type { Workspace } from './workspace';
 
 /**
  * Where the history and the stash show: a part in an editor card (partGit.ts gitHostOf), or a
@@ -32,8 +28,8 @@ export interface GitHost {
   openCommit(hash: string, o?: { label?: string; pin?: boolean }): void;
   /** What shows now: its commit is marked in the list. */
   readonly activeTab?: { commit?: { hash: string } } | null;
-  /** The graph in a tab of its own, where there are tabs. */
-  openView?(view: { kind: 'graph' }, o?: { pin?: boolean }): void;
+  /** The Git tab (git/tab/GitTab.tsx), on All Commits, where there are tabs. */
+  openView?(view: { kind: 'git'; show: 'all' }, o?: { pin?: boolean }): void;
   /** Unsaved edits go to disk before a stash. */
   saveAll?(): Promise<unknown>;
 }
@@ -46,13 +42,10 @@ const LEFT = 9;
 const STEP = 12;
 /** Many lanes at once squeeze together rather than push the words out of a narrow panel. */
 const GUTTER = 84;
-const TAB_GUTTER = 240;
-/** Room for the word above the lanes when there are few. */
-const GRAPH_TITLE = 56;
 const MIN_STEP = 5;
 
 /** "5m", "3h", "12d", then "Sep 7": a narrow column, the full date is in the tooltip. */
-function shortWhen(iso: string): string {
+export function shortWhen(iso: string): string {
   const t = new Date(iso);
   const s = (Date.now() - t.getTime()) / 1000;
   if (Number.isNaN(s)) return '';
@@ -84,25 +77,26 @@ export function RefPills({ refs, color, max }: { refs?: GitRef[]; color: number;
   );
 }
 
-function GraphCell({ row, step, width, pushed, head, merge }: { row: GraphRow; step: number; width: number; pushed: boolean; head: boolean; merge: boolean }) {
+/** The lanes of one row; `height` is the row's (ROW_H unless the list's rows differ). */
+export function GraphCell({ row, step, width, pushed, head, merge, height = ROW_H }: { row: GraphRow; step: number; width: number; pushed: boolean; head: boolean; merge: boolean; height?: number }) {
   const x = (lane: number) => LEFT + lane * step;
   const at = x(row.lane);
-  const mid = ROW_H / 2;
+  const mid = height / 2;
   const line = (x1: number, y1: number, x2: number, y2: number) => {
     if (x1 === x2) return `M${x1} ${y1}V${y2}`;
     const m = (y1 + y2) / 2;
     return `M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${y2}`;
   };
   return (
-    <svg className="wb-graph-cell" width={width} height={ROW_H} aria-hidden="true">
+    <svg className="wb-graph-cell" width={width} height={height} aria-hidden="true">
       {row.through.map((l) => (
-        <path key={`t${l.lane}`} d={line(x(l.lane), 0, x(l.lane), ROW_H)} stroke={laneVar(l.color)} />
+        <path key={`t${l.lane}`} d={line(x(l.lane), 0, x(l.lane), height)} stroke={laneVar(l.color)} />
       ))}
       {row.above.map((l) => (
         <path key={`a${l.lane}`} d={line(x(l.lane), 0, at, mid)} stroke={laneVar(l.color)} />
       ))}
       {row.below.map((l) => (
-        <path key={`b${l.lane}`} d={line(at, mid, x(l.lane), ROW_H)} stroke={laneVar(l.color)} />
+        <path key={`b${l.lane}`} d={line(at, mid, x(l.lane), height)} stroke={laneVar(l.color)} />
       ))}
       {head && <circle className="wb-graph-head" cx={at} cy={mid} r={7} stroke={laneVar(row.color)} />}
       {/* hollow: not on any remote yet */}
@@ -124,7 +118,7 @@ async function loadPages(target: GitTarget, all: boolean, count: number): Promis
 const fingerprint = (list: GitCommit[]) => list.map((c) => `${c.hash}:${c.pushed ? 1 : 0}:${(c.refs ?? []).map((r) => `${r.kind}/${r.name}`).join()}`).join('\n');
 
 /** Asks for the name of a branch or a tag at a commit. */
-function NameDialog({ title, label, cta, onSave, onClose }: { title: string; label: string; cta: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+export function NameDialog({ title, label, cta, onSave, onClose }: { title: string; label: string; cta: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -336,7 +330,7 @@ function useCommitMenu(ws: GitHost) {
   return { open: (e: MouseEvent, commit: GitCommit) => setMenu({ x: e.clientX, y: e.clientY, commit }), overlay };
 }
 
-function lanesFit(lanes: number, gutter: number) {
+export function lanesFit(lanes: number, gutter: number) {
   const step = Math.max(MIN_STEP, Math.min(STEP, (gutter - LEFT) / Math.max(lanes - 1, 1)));
   return { step, width: Math.min(gutter + LEFT, LEFT * 2 + step * Math.max(lanes - 1, 0)) };
 }
@@ -359,8 +353,8 @@ export function HistorySection({ ws, defaultOpen = true }: { ws: GitHost; defaul
         {open && (
           <>
             {ws.openView && (
-              <button type="button" className="wb-section-act wb-graph-open" title="See the graph in a tab of its own" onClick={() => ws.openView?.({ kind: 'graph' }, { pin: true })}>
-                Open graph
+              <button type="button" className="wb-section-act wb-graph-open" title="See every commit in the Git tab" onClick={() => ws.openView?.({ kind: 'git', show: 'all' }, { pin: true })}>
+                Open in Git tab
               </button>
             )}
             <ScopeButton all={h.all} toggle={h.toggleAll} />
@@ -405,90 +399,6 @@ export function HistorySection({ ws, defaultOpen = true }: { ws: GitHost; defaul
           Show more
         </button>
       )}
-      {commitMenu.overlay}
-    </div>
-  );
-}
-
-/** The graph in a tab of its own: room for every lane, the author and the date, and a filter. */
-export function CommitGraphView({ ws: view, part }: { ws: Workspace; part: PartService }) {
-  useWs(view);
-  // the part's git, with the card's tabs: a commit opens here, naming the part
-  const ws = gitHostOf(view, part);
-  const h = useHistory(ws, true);
-  const commitMenu = useCommitMenu(ws);
-  const [filter, setFilter] = useState('');
-  const { step, width } = lanesFit(h.graph.lanes, TAB_GUTTER);
-  const columns = `${Math.max(width, GRAPH_TITLE)}px minmax(0, 1fr) 150px 80px 110px`;
-  const words = filter.trim().toLowerCase();
-  const matches = (c: GitCommit) => !words || `${c.subject} ${c.author} ${c.hash} ${(c.refs ?? []).map((r) => r.name).join(' ')}`.toLowerCase().includes(words);
-  const found = words ? (h.items ?? []).filter(matches).length : 0;
-
-  return (
-    <div className="wb-gt nowheel">
-      <div className="wb-gt-bar">
-        <input className="control control-sm" aria-label="Filter commits" placeholder="Filter by message, author, hash or branch" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        {!!words && <span className="text-3 tabular">{found} found</span>}
-        <span className="spacer" />
-        <ScopeButton all={h.all} toggle={h.toggleAll} />
-      </div>
-      <div className="wb-gt-rows" role="table" aria-label="Commit graph">
-        <div className="wb-gt-row wb-gt-head" role="row" style={{ gridTemplateColumns: columns }}>
-          <span role="columnheader">Graph</span>
-          <span role="columnheader">Message</span>
-          <span role="columnheader">Author</span>
-          <span role="columnheader">Commit</span>
-          <span role="columnheader">Date</span>
-        </div>
-        {h.firstLoad && !h.error && <div className="wb-row-msg">Loading…</div>}
-        {h.error && <div className="wb-row-msg" role="alert">{h.error}</div>}
-        {h.items && !h.items.length && !h.error && <div className="wb-row-msg">No commits yet.</div>}
-        {h.items?.map((c, i) => {
-          const row = h.graph.rows[i];
-          const head = !!c.refs?.some((r) => r.kind === 'head');
-          return (
-            <div
-              key={c.hash}
-              role="row"
-              tabIndex={0}
-              className={`wb-gt-row ${matches(c) ? '' : 'is-dim'}`}
-              style={{ gridTemplateColumns: columns, height: ROW_H }}
-              onClick={() => ws.openCommit(c.hash, { label: `${c.short} ${c.subject}` })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') ws.openCommit(c.hash, { label: `${c.short} ${c.subject}` });
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                commitMenu.open(e, c);
-              }}
-            >
-              <span role="cell">
-                <GraphCell row={row} step={step} width={width} pushed={c.pushed} head={head} merge={(c.parents?.length ?? 0) > 1} />
-              </span>
-              <span role="cell" className="wb-gt-msg">
-                <RefPills refs={c.refs} color={row.color} />
-                <span className="truncate" title={c.subject}>
-                  {c.subject}
-                </span>
-              </span>
-              <span role="cell" className="truncate text-2" title={c.author}>
-                {c.author}
-              </span>
-              <span role="cell" className="mono text-3">
-                {c.short}
-              </span>
-              <time role="cell" className="tabular text-3" dateTime={c.at} title={formatDateTime(c.at)}>
-                {shortWhen(c.at)}
-              </time>
-            </div>
-          );
-        })}
-        {h.more && (
-          <button type="button" className="wb-history-more" onClick={h.showMore}>
-            Show more
-          </button>
-        )}
-      </div>
       {commitMenu.overlay}
     </div>
   );

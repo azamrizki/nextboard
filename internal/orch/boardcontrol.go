@@ -616,8 +616,8 @@ func addNodeDefaults(st Step, projMachine string, data map[string]any) (w, h flo
 	case "shape":
 		data["shape"] = firstString(data["shape"], "rect")
 		return 240, 160
-	case "branches":
-		return 320, 420
+	case "git", "branches":
+		return 380, 580
 	case KindEditor:
 		return 1240, 780
 	case KindMemory:

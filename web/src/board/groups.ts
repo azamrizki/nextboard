@@ -173,7 +173,7 @@ export function groupSessions(nodes: BoardNode[], g: BoardNode): Session[] {
 // ---- wires & forwards (edges) ---------------------------------------------------------
 
 /** Tiles whose content can go to an agent: sent once when wired, again when asked. */
-export const CONTENT_SOURCES = new Set(['note', 'checklist', 'kanban', 'calendar', 'file', 'image', 'link', 'document', 'branches', 'web', 'weblog']);
+export const CONTENT_SOURCES = new Set(['note', 'checklist', 'kanban', 'calendar', 'file', 'image', 'link', 'document', 'git', 'branches', 'web', 'weblog']);
 export const WIRE_SOURCES = new Set(['orchestrator', 'editor', 'memory', ...CONTENT_SOURCES]);
 export const WIRE_TARGETS = new Set(['terminal', 'group']);
 /** A lead keeps these up to date for its team (docs/API-orchestration.md §3.10). */

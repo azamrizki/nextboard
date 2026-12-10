@@ -9,7 +9,7 @@
 // do it from the tab, and the sashes between them are dragged. Under 640 px only the active
 // group shows. A tab can also be a console (an agent, a terminal, a board's agent) or a tool.
 
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import '../../styles/editor-grid.css';
 import { errorMessage } from '../../api';
 import { clipboardFiles } from '../../board/files';
@@ -35,7 +35,6 @@ import { hasNative } from './nativeExt';
 import { syncStringSuggestions } from './lsp';
 import { gitError, gitSideChanged } from '../../git/common';
 import { jumpBookmark, toggleBookmark } from './bookmarks';
-import { CommitGraphView } from './CommitGraph';
 import { CommitView } from './CommitView';
 import { LocalHistoryView } from './LocalHistoryView';
 import { PullRequestView } from './PullRequestView';
@@ -55,8 +54,10 @@ import ToolTab from './ToolTab';
 import { toolMeta } from './toolsList';
 import { dirOf, extOf, isTerminalPane, MARKDOWN_EXT, nameOf, type Doc, type Group, type MdView, type Tab, type Workspace } from './workspace';
 
-type Editor = monaco.editor.IStandaloneCodeEditor;
+/** The Git tab (git/tab/GitTab.tsx): loaded when one shows. */
+const GitTab = lazy(() => import('../../git/tab/GitTab'));
 
+type Editor = monaco.editor.IStandaloneCodeEditor;
 
 function editorOptions(ws: Workspace, readOnly: boolean): monaco.editor.IStandaloneEditorConstructionOptions {
   const p = ws.editorPrefs;
@@ -888,7 +889,7 @@ function tabLabel(ws: Workspace, tab: Tab, group: Group) {
   if (tab.commit) return { name: tab.commit.label, dir: part };
   if (tab.view?.kind === 'review') return { name: `${nameOf(tab.view.path)} (${tab.view.agent})`, dir: part };
   if (tab.view?.kind === 'history') return { name: `${nameOf(tab.view.path)} (history)`, dir: part };
-  if (tab.view?.kind === 'graph') return { name: 'Commit graph', dir: part };
+  if (tab.view?.kind === 'git') return { name: 'Git', dir: part };
   if (tab.view?.kind === 'pr') return { name: `#${tab.view.number} ${tab.view.title}`, dir: part };
   const name = nameOf(tab.path);
   const twin = group.tabs.some((t) => t !== tab && nameOf(t.path) === name && t.path !== tab.path);
@@ -1039,7 +1040,7 @@ function TabStrip({ ws, group, gi, onAddFile, onAi }: { ws: Workspace; group: Gr
             tabIndex={active ? 0 : -1}
             aria-selected={active}
             className={`wb-tab ${active ? 'is-active' : ''} ${t.preview ? 'is-preview' : ''} ${t.pinned ? 'is-pinned' : ''} ${t.locked ? 'is-locked' : ''} ${mark ? `git-${mark.tone}` : ''} ${d?.dirty && !t.diff ? 'is-dirty' : ''}`}
-            title={t.pane ? undefined : t.tool ? toolMeta(t.tool.kind, t.tool.arg).tip : t.commit ? t.commit.label : t.view?.kind === 'graph' ? 'Commit graph' : t.view?.kind === 'pr' ? t.view.title : t.view ? viewTitle(ws, t.view) : t.path ? ws.label(t.path) : ''}
+            title={t.pane ? undefined : t.tool ? toolMeta(t.tool.kind, t.tool.arg).tip : t.commit ? t.commit.label : t.view?.kind === 'git' ? 'Git' : t.view?.kind === 'pr' ? t.view.title : t.view ? viewTitle(ws, t.view) : t.path ? ws.label(t.path) : ''}
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData('application/x-nextboard-tab', JSON.stringify({ gi, id: t.id }));
@@ -1072,7 +1073,7 @@ function TabStrip({ ws, group, gi, onAddFile, onAi }: { ws: Workspace; group: Gr
               <PaneTitle ws={ws} id={t.pane} />
             ) : (
               <>
-                {t.tool ? <Icon name={toolMeta(t.tool.kind, t.tool.arg).icon} className="wb-icon" /> : t.commit || t.view?.kind === 'history' ? <Icon name="history" className="wb-icon" /> : t.view?.kind === 'graph' || t.view?.kind === 'pr' ? <Icon name="branch" className="wb-icon" /> : t.view ? <Icon name="checklist" className="wb-icon" /> : t.diff ? <Icon name="branch" className="wb-icon" /> : <FileIcon name={nameOf(t.path)} />}
+                {t.tool ? <Icon name={toolMeta(t.tool.kind, t.tool.arg).icon} className="wb-icon" /> : t.commit || t.view?.kind === 'history' ? <Icon name="history" className="wb-icon" /> : t.view?.kind === 'git' || t.view?.kind === 'pr' ? <Icon name="branch" className="wb-icon" /> : t.view ? <Icon name="checklist" className="wb-icon" /> : t.diff ? <Icon name="branch" className="wb-icon" /> : <FileIcon name={nameOf(t.path)} />}
                 <span className="wb-tab-name truncate">{name}</span>
                 {dir && <span className="wb-tab-dir truncate">{dir}</span>}
               </>
@@ -1431,11 +1432,21 @@ function GroupView({ ws, group, gi, onAddFile, aiOpen, setAiOpen }: { ws: Worksp
         <div className="wb-pane-tab">
           {tab.view.kind === 'history' ? (
             <LocalHistoryView key={tab.id} ws={ws} path={tab.view.path} />
+          ) : tab.view.kind === 'git' ? (
+            <Suspense
+              fallback={
+                <div className="wb-view-empty" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                </div>
+              }
+            >
+              <GitTab key={tab.id} ws={ws} view={tab.view} />
+            </Suspense>
           ) : (
             <PartTab ws={ws} partId={tab.view.part}>
               {(part) => {
                 const v = tab.view!;
-                return v.kind === 'review' ? <ReviewView key={tab.id} ws={ws} part={part} tab={tab} session={v.session} path={v.path} agent={v.agent} /> : v.kind === 'graph' ? <CommitGraphView key={tab.id} ws={ws} part={part} /> : v.kind === 'pr' ? <PullRequestView key={tab.id} ws={ws} part={part} number={v.number} repo={v.repo} /> : null;
+                return v.kind === 'review' ? <ReviewView key={tab.id} ws={ws} part={part} tab={tab} session={v.session} path={v.path} agent={v.agent} /> : v.kind === 'pr' ? <PullRequestView key={tab.id} ws={ws} part={part} number={v.number} repo={v.repo} /> : null;
               }}
             </PartTab>
           )}

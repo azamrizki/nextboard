@@ -17,7 +17,6 @@ export const CARD_KINDS: Record<string, { label: string; icon: IconName }> = {
   note: { label: 'Note', icon: 'note' },
   credentials: { label: 'Credentials', icon: 'key' },
   database: { label: 'Database', icon: 'database' },
-  branches: { label: 'Branches', icon: 'branch' },
   document: { label: 'Document', icon: 'book' },
   file: { label: 'File', icon: 'file' },
   image: { label: 'Image', icon: 'image' },

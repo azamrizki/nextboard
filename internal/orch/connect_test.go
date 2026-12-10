@@ -273,6 +273,7 @@ func TestPushTile(t *testing.T) {
 		{"image", map[string]any{"src": map[string]any{"asset": "as_1"}, "alt": "login page"}, []string{"Image file: /data/assets/as_1", "Description: login page"}},
 		{"document", map[string]any{"documentId": "d_1"}, []string{`"Spec"`, "# The spec"}},
 		{"branches", map[string]any{"projectId": p.ID}, []string{"- main (current)"}},
+		{"git", map[string]any{"projectId": p.ID}, []string{"- main (current)"}},
 		{"web", map[string]any{"url": "http://localhost:3000/"}, []string{"the page http://localhost:3000/", "not a task"}},
 	}
 	for i, c := range cases {
