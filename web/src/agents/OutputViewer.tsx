@@ -15,6 +15,7 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
 import { formatDateTime, timeAgo } from '../lib/format';
+import { fmt, mod } from '../lib/keys';
 import type { Session } from '../lib/types';
 import { useSession } from '../store';
 import { handleOf } from './state';
@@ -249,7 +250,7 @@ function ReplyBox({ session, onAnswer, onAnswered }: { session: Session; onAnswe
     }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (e.key === 'Enter' && mod(e)) {
       e.preventDefault();
       void send();
     }
@@ -267,7 +268,7 @@ function ReplyBox({ session, onAnswer, onAnswered }: { session: Session; onAnswe
           rows={2}
           value={text}
           disabled={notAgent}
-          placeholder={notAgent ? `${handle} is not running an agent` : 'Type a follow-up… (Ctrl+Enter sends)'}
+          placeholder={notAgent ? `${handle} is not running an agent` : `Type a follow-up… (${fmt('Mod+Enter')} sends)`}
           aria-describedby={`${id}-hint`}
           aria-invalid={error ? true : undefined}
           maxLength={32000}

@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import { Checkbox, SegmentedControl } from '../../components/form';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
+import { fmt } from '../../lib/keys';
 import { readGroup } from '../../board/kinds';
 import type { BoardController } from '../../board/controller';
 import { isAgentSession, sendCommand } from '../../orch/actions';
@@ -267,7 +268,7 @@ export function AgentsPanel({
       <div className="wb-agents-thread nowheel">
         {target.value === 'quick' ? (
           <div className="wb-quick nowheel">
-            {!ws.quickTurns.length && <p className="thread-empty">Select code and press Ctrl+L, or right-click it. A hidden CLI reads the project and answers here; it cannot change files. Pick a console above when work should be done.</p>}
+            {!ws.quickTurns.length && <p className="thread-empty">Select code and press {fmt('Mod+L')}, or right-click it. A hidden CLI reads the project and answers here; it cannot change files. Pick a console above when work should be done.</p>}
             <ol className="plain" ref={listRef}>
               {ws.quickTurns.map((t) => (
                 <QuickTurnView key={t.id} t={t} />

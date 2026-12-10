@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
 import { Menu, type MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
+import { fmt } from '../../lib/keys';
 import { killSessions } from '../../orch/actions';
 import { ROLE_LABEL } from '../../orch/types';
 import { groupMenuItems } from '../groupMenu';
@@ -135,7 +136,7 @@ function GroupFrameImpl({ id, data, selected }: NodeProps<FlowNode>) {
           className={`group-link nodrag ${g.syncInput ? 'is-on' : ''}`}
           aria-pressed={g.syncInput}
           disabled={!g.syncInput && g.members.length < 2}
-          title={g.syncInput ? 'Typing in one console goes to all of them, including Ctrl+C. Click to unlink.' : 'Type in one console and the others get the same keys'}
+          title={g.syncInput ? `Typing in one console goes to all of them, including ${fmt('Ctrl+C')}. Click to unlink.` : 'Type in one console and the others get the same keys'}
           onClick={() => ctl.updateData(id, { syncInput: !g.syncInput })}
         >
           <Icon name="link" />

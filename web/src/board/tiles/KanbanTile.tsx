@@ -14,6 +14,7 @@ import { Icon } from '../../components/Icon';
 import { ContextMenu, Menu, type MenuEntry } from '../../components/Menu';
 import { Modal } from '../../components/Modal';
 import { itemId } from '../../lib/ids';
+import { fmt } from '../../lib/keys';
 import { useLayout } from '../../lib/layout';
 import type { FlowNode } from '../flow';
 import { PRIORITIES, PRIORITY_LABEL, readKanban, type KanbanCard, type KanbanColumn, type Priority } from '../kinds';
@@ -497,7 +498,7 @@ function KanbanTileImpl({ id, data, selected }: NodeProps<FlowNode>) {
         >
           <p>
             The column and its {confirmDelete.cards.length === 1 ? 'card' : `${confirmDelete.cards.length} cards`} are removed. Undo
-            (Ctrl+Z) brings them back.
+            ({fmt('Mod+Z')}) brings them back.
           </p>
         </ConfirmDialog>
       )}

@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from 'react';
 import { Button } from '../components/Button';
+import { mod as isMod } from '../lib/keys';
 import { boolOf, checkValue, keyFits } from './cellType';
 import { CellEditor, type Move } from './CellEditor';
 import { cellBody, cellText, emptyOf, type GridColumn, type Put } from './DataGrid';
@@ -73,7 +74,7 @@ export function RecordView(p: RecordViewProps) {
 
   const onKey = (e: RKeyboardEvent) => {
     if (editing || !box.current?.contains(e.target as Node) || (e.target as HTMLElement).closest('input, textarea, select')) return;
-    const mod = e.ctrlKey || e.metaKey;
+    const mod = isMod(e);
     const r = p.show[at.k];
     const spec = p.columns[at.i]?.spec;
     if (e.key === 'Tab' && !mod && !e.altKey) {

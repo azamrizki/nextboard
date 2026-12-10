@@ -8,6 +8,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { formatDateTime, prefs, timeAgo } from '../lib/format';
+import { mod } from '../lib/keys';
 import { packUpload } from '../lib/pack';
 import type { ArtCapability, ArtKind, Project } from '../lib/types';
 import type { Job } from '../orch/types';
@@ -48,7 +49,7 @@ function ArtContextDialog({ project: p, kind, again, onCreate, onClose }: { proj
     onClose();
   };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (e.key === 'Enter' && mod(e)) {
       e.preventDefault();
       create();
     }

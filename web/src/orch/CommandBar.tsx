@@ -15,6 +15,7 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { toast } from '../components/Toast';
+import { fmt, keyLetter, mod } from '../lib/keys';
 import { navigate } from '../lib/router';
 import type { Project } from '../lib/types';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -131,7 +132,7 @@ export function CommandBar({ ctl, ui, project, nt, loopsRunning, onArrange, lead
   // Ctrl/⌘K focuses the bar (not while a console has the keyboard: there it belongs to the program)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k') return;
+      if (!mod(e) || e.altKey || keyLetter(e) !== 'k') return;
       const t = e.target as HTMLElement | null;
       if (t?.closest?.('.xterm') || document.querySelector('.modal-layer')) return;
       e.preventDefault();
@@ -236,7 +237,7 @@ export function CommandBar({ ctl, ui, project, nt, loopsRunning, onArrange, lead
     { id: 'spawn4', label: 'Spawn 4', title: 'Start four consoles at once', onClick: () => ui.set({ composer: { slots: 4, group: false } }) },
     { id: 'group', label: 'Group', title: 'Compose a team with a name and a role', onClick: () => ui.set({ composer: { slots: 6, group: true } }) },
     { id: 'layouts', label: 'Layouts', onClick: () => ui.set({ panel: ui.get().panel === 'layouts' ? null : 'layouts' }) },
-    { id: 'arrange', label: 'Auto arrange', title: 'Tidy this board so that nothing overlaps. Ctrl+Z undoes it.', onClick: onArrange },
+    { id: 'arrange', label: 'Auto arrange', title: `Tidy this board so that nothing overlaps. ${fmt('Mod+Z')} undoes it.`, onClick: onArrange },
     { id: 'pause', label: 'Pause all', title: 'Stop every agent on every board until you resume', onClick: () => void pauseAll(boardIds) },
     { id: 'resume', label: 'Resume all', pressed: anyPaused, title: 'Resume paused agents on every board', onClick: () => void resumeAll(boardIds) },
     { id: 'memory', label: 'Memory', title: `Project memory (${shortcuts.memory.toUpperCase()})`, onClick: () => ui.set({ panel: ui.get().panel === 'memory' ? null : 'memory' }) },
@@ -275,7 +276,7 @@ export function CommandBar({ ctl, ui, project, nt, loopsRunning, onArrange, lead
           ? `Reply to @${reply.handle}…`
           : compact
             ? `Talk to ${leadName}…`
-            : `Talk to ${leadName}… @ to reach an agent · Ctrl+K`;
+            : `Talk to ${leadName}… @ to reach an agent · ${fmt('Mod+K')}`;
 
   const plannerLabel = !planner ? '' : planner.available ? 'Planner on' : planner.reason === 'disabled' ? 'Parser only' : planner.reason === 'unsupported' ? '' : 'Parser only';
   const plannerTitle = !planner

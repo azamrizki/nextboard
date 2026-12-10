@@ -5,6 +5,7 @@
 import type { MenuEntry } from '../components/Menu';
 import { pauseSessions, resumeSessions } from '../orch/actions';
 import { GROUP_COLORS, ROLE_COLOR, ROLE_LABEL, ROLES, type Role } from '../orch/types';
+import { fmt } from '../lib/keys';
 import type { BoardNode, Session } from '../lib/types';
 import type { BoardController } from './controller';
 import { readGroup } from './kinds';
@@ -38,13 +39,13 @@ export function groupMenuItems(ctl: BoardController, ui: UiStore, node: BoardNod
       label: g.syncInput ? 'Unlink input' : 'Link input',
       icon: 'link',
       disabled: !g.syncInput && g.members.length < 2,
-      title: g.syncInput ? 'Typing in one console goes to all of them, including Ctrl+C' : 'Type in one console and the others get the same keys',
+      title: g.syncInput ? `Typing in one console goes to all of them, including ${fmt('Ctrl+C')}` : 'Type in one console and the others get the same keys',
       onSelect: () => ctl.updateData(id, { syncInput: !g.syncInput }),
     },
     { label: 'Pause group', icon: 'pause', disabled: !sessions.some((s) => !s.paused && s.status === 'running'), onSelect: () => void pauseSessions(sessions) },
     { label: 'Resume group', icon: 'play', disabled: !paused, onSelect: () => void resumeSessions(sessions.filter((s) => s.paused)) },
     'sep',
-    { label: 'Ungroup', icon: 'ungroup', shortcut: 'Ctrl+Shift+G', onSelect: () => h.confirm('dissolve') },
+    { label: 'Ungroup', icon: 'ungroup', shortcut: 'Mod+Shift+G', onSelect: () => h.confirm('dissolve') },
     { label: 'Kill group…', icon: 'power', danger: true, disabled: !sessions.some((s) => s.status !== 'exited'), onSelect: () => h.confirm('kill') },
   ];
 }

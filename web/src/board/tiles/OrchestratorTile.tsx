@@ -16,6 +16,7 @@ import { Icon } from '../../components/Icon';
 import { ContextMenu, Menu, type MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
 import { prefs } from '../../lib/format';
+import { fmt } from '../../lib/keys';
 import { placementOf } from '../../lib/parts';
 import type { BoardNode, Session } from '../../lib/types';
 import { newId } from '../../lib/ids';
@@ -548,7 +549,7 @@ function LeadCard({ id, data, selected }: NodeProps<FlowNode>) {
       )}
       {del && (
         <ConfirmDialog title={`Delete ${d.title}?`} confirmLabel="Delete card" danger onClose={() => setDel(false)} onConfirm={() => ctl.deleteNodes([id])}>
-          <p>Its wires are removed; the consoles keep running. Undo (Ctrl+Z) brings the card and its wires back.</p>
+          <p>Its wires are removed; the consoles keep running. Undo ({fmt('Mod+Z')}) brings the card and its wires back.</p>
         </ConfirmDialog>
       )}
       {kill && (

@@ -3,6 +3,7 @@
 // right-click menu (a long press on a touch screen) does all of that too. Phones get one
 // switcher for the project and its workspaces instead (PhoneSwitcher).
 
+import { mod } from '../lib/keys';
 import { useLayout } from '../lib/layout';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
@@ -474,15 +475,15 @@ export function WorkspaceTabs({ project, activeId }: { project: Project; activeI
 
   const menuFor = (w: Workspace, i: number): MenuEntry[] => [
     { label: 'Rename…', icon: 'pencil', shortcut: 'F2', onSelect: () => startRename(w.id) },
-    { label: 'Move left', icon: 'arrowLeft', shortcut: 'Ctrl+Shift+←', disabled: i === 0, onSelect: () => void ws.move(w, i - 1) },
-    { label: 'Move right', icon: 'arrowRight', shortcut: 'Ctrl+Shift+→', disabled: i === workspaces.length - 1, onSelect: () => void ws.move(w, i + 1) },
+    { label: 'Move left', icon: 'arrowLeft', shortcut: 'Mod+Shift+←', disabled: i === 0, onSelect: () => void ws.move(w, i - 1) },
+    { label: 'Move right', icon: 'arrowRight', shortcut: 'Mod+Shift+→', disabled: i === workspaces.length - 1, onSelect: () => void ws.move(w, i + 1) },
     'sep',
     { label: 'Close workspace…', icon: 'close', danger: true, disabled: workspaces.length < 2, onSelect: () => ws.requestClose(w) },
   ];
 
   const onTabKey = (e: KeyboardEvent<HTMLElement>, w: Workspace, i: number) => {
     const tabs = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (mod(e) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       void ws.move(w, i + (e.key === 'ArrowLeft' ? -1 : 1));
       return;

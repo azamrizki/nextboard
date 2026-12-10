@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useReactFlow, useStore } from '@xyflow/react';
 import { Icon, type IconName } from '../components/Icon';
+import { fmt } from '../lib/keys';
 import type { ShortcutMap } from '../lib/types';
 import { useFullscreen } from '../lib/useFullscreen';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -65,7 +66,7 @@ export function RailButton({ icon, label, shortcut, active, disabled, onClick, e
     <button
       type="button"
       className={`rail-btn ${active ? 'active' : ''}`}
-      aria-label={shortcut ? `${label} (${shortcut})` : label}
+      aria-label={shortcut ? `${label} (${fmt(shortcut)})` : label}
       aria-pressed={active}
       aria-expanded={expanded}
       disabled={disabled}
@@ -89,7 +90,7 @@ export function RailButton({ icon, label, shortcut, active, disabled, onClick, e
         createPortal(
           <span className={`rail-tip is-${tip.side}`} style={{ left: tip.x, top: tip.y }} aria-hidden="true">
             {label}
-            {shortcut && <kbd>{shortcut}</kbd>}
+            {shortcut && <kbd>{fmt(shortcut)}</kbd>}
           </span>,
           document.body,
         )}
@@ -245,8 +246,8 @@ export function ToolRail({
           />
         )}
         <span className="rail-sep" aria-hidden="true" />
-        <RailButton icon="undo" label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={onUndo} />
-        {!short && <RailButton icon="redo" label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={onRedo} />}
+        <RailButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={!canUndo} onClick={onUndo} />
+        {!short && <RailButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={!canRedo} onClick={onRedo} />}
         <RailButton icon="fit" label="Fit to content" shortcut="Shift+1" onClick={onFit} />
         {fullscreen.supported && !short && (
           <RailButton icon={fullscreen.active ? 'fullscreenExit' : 'fullscreen'} label={fullscreen.active ? 'Exit full screen' : 'Full screen'} onClick={fullscreen.toggle} />
@@ -340,13 +341,13 @@ export function ZoomControls() {
   const zoom = useStore((s) => s.transform[2]);
   return (
     <div className="zoom-controls" role="toolbar" aria-label="Zoom" onKeyDown={(e) => onToolbarKey(e, false)}>
-      <button type="button" className="rail-btn" aria-label="Zoom out (Ctrl+−)" title="Zoom out · Ctrl+−" disabled={zoom <= 0.2} onClick={() => void rf.zoomOut({ duration: 150 })}>
+      <button type="button" className="rail-btn" aria-label={`Zoom out (${fmt('Mod+−')})`} title={`Zoom out · ${fmt('Mod+−')}`} disabled={zoom <= 0.2} onClick={() => void rf.zoomOut({ duration: 150 })}>
         <Icon name="minus" />
       </button>
-      <button type="button" className="rail-btn zoom-level tabular" aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`} title="Reset to 100% · Ctrl+0" onClick={() => void rf.zoomTo(1, { duration: 150 })}>
+      <button type="button" className="rail-btn zoom-level tabular" aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`} title={`Reset to 100% · ${fmt('Mod+0')}`} onClick={() => void rf.zoomTo(1, { duration: 150 })}>
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" className="rail-btn" aria-label="Zoom in (Ctrl+=)" title="Zoom in · Ctrl+=" disabled={zoom >= 3} onClick={() => void rf.zoomIn({ duration: 150 })}>
+      <button type="button" className="rail-btn" aria-label={`Zoom in (${fmt('Mod+=')})`} title={`Zoom in · ${fmt('Mod+=')}`} disabled={zoom >= 3} onClick={() => void rf.zoomIn({ duration: 150 })}>
         <Icon name="plus" />
       </button>
     </div>

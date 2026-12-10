@@ -14,6 +14,7 @@ import { Menu, type MenuEntry } from '../components/Menu';
 import { SelectBar, SelectToggle, useSelectMode } from '../components/SelectBar';
 import { toast } from '../components/Toast';
 import { prefs } from '../lib/format';
+import { fmt, keyLetter, mod } from '../lib/keys';
 import { projectParts } from '../lib/parts';
 import { takeSearchParam } from '../lib/router';
 import { ArchiveDialog } from '../home/ArchiveDialog';
@@ -169,7 +170,7 @@ export function HomePage() {
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o' && !document.querySelector('.modal-layer')) {
+      if (mod(e) && keyLetter(e) === 'o' && !document.querySelector('.modal-layer')) {
         e.preventDefault();
         setAdding(true);
       }
@@ -441,7 +442,7 @@ export function HomePage() {
             <Button icon="layers" onClick={() => setNewGroup({})}>
               New group
             </Button>
-            <Button variant="primary" icon="plus" onClick={() => setAdding(true)} title="Add project (Ctrl+O)">
+            <Button variant="primary" icon="plus" onClick={() => setAdding(true)} title={`Add project (${fmt('Mod+O')})`}>
               Add project
             </Button>
           </div>

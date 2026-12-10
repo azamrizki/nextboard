@@ -13,6 +13,7 @@ import { SegmentedControl } from '../../components/form';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { prefs, timeAgo } from '../../lib/format';
+import { fmt } from '../../lib/keys';
 import type { Project } from '../../lib/types';
 import { orchStore } from '../../orch/store';
 import { diagramApi } from '../api';
@@ -104,7 +105,7 @@ export default function DiagramsPanel({ ctl, project, viewCenter, reveal, onClos
       const rec = await diagramApi.get(it.id);
       if (!rec.diagram) throw new Error('this diagram has no result');
       landDiagram(ctl, rec.diagram, (rec.style as DiagramStyle) || 'ink', rec.id, viewCenter(), reveal, look);
-      toast.success('Diagram added. Ctrl+Z removes it again.');
+      toast.success(`Diagram added. ${fmt('Mod+Z')} removes it again.`);
     } catch (err) {
       toast.error(`Could not add the diagram: ${errorMessage(err)}`);
     }

@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
+import { fmt as fmtKeys } from '../lib/keys';
 import { highlight, theme } from '../studio/code/cm';
 import { dbApi, downloadExport } from './api';
 import { DriverMark, EnvTag, useConfirmRunner } from './Confirm';
@@ -29,8 +30,8 @@ import type { Connection, Result } from './types';
 
 const DB = (id: string) => `nb.db.qdb.${id}`;
 
-// Format's shortcut as this computer's keyboard says it
-const modKeys = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘+Shift+F' : 'Ctrl+Shift+F';
+/** A shortcut the way the toolbar's keycaps show it: 'Ctrl Shift F', or '⇧⌘F' on a Mac. */
+const caps = (keys: string) => fmtKeys(keys).replace(/\+/g, ' ');
 
 /** The database a PostgreSQL editor was last put on, as this browser keeps it. */
 function loadDb(id: string): string | undefined {
@@ -456,12 +457,12 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
             Stop
           </Button>
         ) : (
-          <Button size="sm" variant="primary" icon="play" onClick={() => runRef.current(false)} title="Run the statement under the cursor (Ctrl Enter)">
-            {compact ? 'Run' : 'Run statement'} {!compact && <kbd className="db-kbd">Ctrl ↵</kbd>}
+          <Button size="sm" variant="primary" icon="play" onClick={() => runRef.current(false)} title={`Run the statement under the cursor (${fmtKeys('Mod+Enter')})`}>
+            {compact ? 'Run' : 'Run statement'} {!compact && <kbd className="db-kbd">{caps('Mod+↵')}</kbd>}
           </Button>
         )}
-        <Button size="sm" onClick={() => runRef.current(true)} disabled={busy !== ''} title="Run every statement (Ctrl Shift Enter)">
-          Run all {!compact && <kbd className="db-kbd">Ctrl ⇧ ↵</kbd>}
+        <Button size="sm" onClick={() => runRef.current(true)} disabled={busy !== ''} title={`Run every statement (${fmtKeys('Mod+Shift+Enter')})`}>
+          Run all {!compact && <kbd className="db-kbd">{caps('Mod+Shift+↵')}</kbd>}
         </Button>
         {!compact && (
           <Button size="sm" icon="chartBar" disabled={busy !== ''} onClick={() => void execute('EXPLAIN ' + statementAtCursor())}>
@@ -469,8 +470,8 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
           </Button>
         )}
         <span className="db-format">
-          <Button size="sm" icon="alignLeft" onClick={() => void format()} title={`Format the SQL, or the selection (${modKeys})`}>
-            Format {!compact && <kbd className="db-kbd">{modKeys.replace(/\+/g, ' ')}</kbd>}
+          <Button size="sm" icon="alignLeft" onClick={() => void format()} title={`Format the SQL, or the selection (${fmtKeys('Mod+Shift+F')})`}>
+            Format {!compact && <kbd className="db-kbd">{caps('Mod+Shift+F')}</kbd>}
           </Button>
           <Menu label="Format options" icon="chevronDown" items={fmtMenu} />
         </span>
@@ -620,7 +621,7 @@ export function SqlEditor({ conn, tabId, database, queryId, compact, onSmart, sm
             <div className="db-empty db-sql-hint">
               <Icon name="play" />
               <p>
-                <kbd className="db-kbd">Ctrl ↵</kbd> runs the statement under the cursor, <kbd className="db-kbd">Ctrl ⇧ ↵</kbd> all of them.
+                <kbd className="db-kbd">{caps('Mod+↵')}</kbd> runs the statement under the cursor, <kbd className="db-kbd">{caps('Mod+Shift+↵')}</kbd> all of them.
               </p>
             </div>
           )}

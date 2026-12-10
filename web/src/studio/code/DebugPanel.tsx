@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/form';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
+import { fmt } from '../../lib/keys';
 import { monaco } from './monaco';
 import { Debugger, type Breakpoint, type DapVariable, type LaunchConfig } from './debug';
 import { viewOfModel } from './nativeExt';
@@ -315,7 +316,7 @@ export function DebugToolbar({ ws }: { ws: Workspace }) {
       <Button size="sm" variant="ghost" iconOnly icon="arrowRight" aria-label="Step over (F10)" title="Step over · F10" disabled={!stopped} onClick={() => dbg.stepOver()} />
       <Button size="sm" variant="ghost" iconOnly icon="arrowDown" aria-label="Step into (F11)" title="Step into · F11" disabled={!stopped} onClick={() => dbg.stepIn()} />
       <Button size="sm" variant="ghost" iconOnly icon="arrowUp" aria-label="Step out (Shift+F11)" title="Step out · Shift+F11" disabled={!stopped} onClick={() => dbg.stepOut()} />
-      <Button size="sm" variant="ghost" iconOnly icon="restart" aria-label="Restart (Ctrl+Shift+F5)" title="Restart · Ctrl+Shift+F5" onClick={() => void dbg.restart()} />
+      <Button size="sm" variant="ghost" iconOnly icon="restart" aria-label={`Restart (${fmt('Mod+Shift+F5')})`} title={`Restart · ${fmt('Mod+Shift+F5')}`} onClick={() => void dbg.restart()} />
       <Button
         size="sm"
         variant="ghost"

@@ -16,6 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
+import { ariaKeys, fmt } from '../lib/keys';
 
 export interface MenuItem {
   label: string;
@@ -24,7 +25,7 @@ export interface MenuItem {
   disabled?: boolean;
   danger?: boolean;
   title?: string;
-  /** Keyboard shortcut hint shown on the right ("Ctrl+D"). */
+  /** Keyboard shortcut hint shown on the right ("Mod+D": ⌘D on a Mac, Ctrl+D elsewhere; lib/keys.ts). */
   shortcut?: string;
   /** Shows a check mark (current choice). */
   checked?: boolean;
@@ -262,6 +263,7 @@ function MenuList({ label, items, style, listRef, onClose, className }: MenuList
             role={it.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={it.checked}
             aria-expanded={it.expanded}
+            aria-keyshortcuts={it.shortcut ? ariaKeys(it.shortcut) : undefined}
             tabIndex={-1}
             className={`menu-item ${it.danger ? 'danger' : ''} ${it.after ? 'has-after' : ''}`}
             style={it.indent ? ({ '--menu-indent': it.indent } as CSSProperties) : undefined}
@@ -277,7 +279,7 @@ function MenuList({ label, items, style, listRef, onClose, className }: MenuList
             {it.after && <span className="menu-after">{it.after}</span>}
             {it.meta && <span className="menu-meta tabular">{it.meta}</span>}
             {it.checked && <Icon name="check" className="menu-check" />}
-            {it.shortcut && <kbd className="menu-kbd">{it.shortcut}</kbd>}
+            {it.shortcut && <kbd className="menu-kbd">{fmt(it.shortcut)}</kbd>}
           </button>
         );
       })}

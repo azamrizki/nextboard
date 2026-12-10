@@ -8,6 +8,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { createPortal } from 'react-dom';
 import { errorMessage } from '../../api';
 import { Icon, type IconName } from '../../components/Icon';
+import { fmt, mod } from '../../lib/keys';
 import { fuzzyMatch, fuzzyTop } from './fuzzy';
 import { FileIcon } from './Explorer';
 import { fileLabel } from './partGroups';
@@ -240,7 +241,7 @@ export function QuickOpen({ ws, initial, commands, pick, onClose }: Props) {
               setActive((a) => Math.max(a - 10, 0));
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              choose(active, e.ctrlKey || e.metaKey);
+              choose(active, mod(e));
             }
           }}
         />
@@ -253,12 +254,12 @@ export function QuickOpen({ ws, initial, commands, pick, onClose }: Props) {
               aria-selected={i === active}
               className={`wb-palette-item ${i === active ? 'is-active' : ''}`}
               onMouseMove={() => i !== active && setActive(i)}
-              onClick={(e) => choose(i, e.ctrlKey || e.metaKey)}
+              onClick={(e) => choose(i, mod(e))}
             >
               {it.file ? <FileIcon name={it.file} /> : it.icon && <Icon name={it.icon} className="wb-icon" />}
               <span className="wb-palette-label truncate">{it.label}</span>
               {it.detail && <span className="wb-palette-detail truncate">{it.detail}</span>}
-              {it.keys && <kbd className="wb-palette-keys">{it.keys}</kbd>}
+              {it.keys && <kbd className="wb-palette-keys">{fmt(it.keys)}</kbd>}
             </div>
           ))}
           {!items.length && (

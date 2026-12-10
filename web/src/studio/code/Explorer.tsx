@@ -14,6 +14,7 @@ import { ContextMenu, type MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
 import { useMachines } from '../../store';
 import { downloadMachineFile, MAX_DOWNLOAD } from '../../lib/download';
+import { fmt, keyLetter, mod } from '../../lib/keys';
 import { fileClip, type FileClip } from './fileClip';
 import { iconSrc, useIconTheme } from './iconTheme';
 import { isPartRoot } from './partGroups';
@@ -271,7 +272,7 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
       if (type) files.push(new File([await item.getType(type)], `image.${type.slice(6).split('+')[0]}`, { type }));
     }
     if (files.length) await ws.pasteFiles(dir, files);
-    else toast.info('Press Ctrl+V in the file tree to paste from your computer.');
+    else toast.info(`Press ${fmt('Mod+V')} in the file tree to paste from your computer.`);
   };
 
   // Keys arrive as clipboard events, on the document: their target follows the page's text
@@ -358,8 +359,8 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
     const act = topLevel(keys).filter((k) => !fixed(k));
     const n = keys.length;
     return [
-      { label: 'Cut', icon: 'scissors', shortcut: 'Ctrl+X', disabled: !act.length, onSelect: () => putAside(act, true) },
-      { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', disabled: !act.length, onSelect: () => putAside(act, false) },
+      { label: 'Cut', icon: 'scissors', shortcut: 'Mod+X', disabled: !act.length, onSelect: () => putAside(act, true) },
+      { label: 'Copy', icon: 'copy', shortcut: 'Mod+C', disabled: !act.length, onSelect: () => putAside(act, false) },
       'sep',
       { label: 'Copy Paths', icon: 'link', onSelect: () => void navigator.clipboard?.writeText(keys.map((k) => splitKey(k).abs).join('\n')).then(() => toast.success(`${n} paths copied.`)) },
       { label: 'Copy Relative Paths', icon: 'link', onSelect: () => void navigator.clipboard?.writeText(keys.map((k) => ws.relLabel(k)).join('\n')).then(() => toast.success(`${n} paths copied.`)) },
@@ -433,11 +434,11 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
     );
     if (e && !own) {
       list.push(
-        { label: 'Cut', icon: 'scissors', shortcut: 'Ctrl+X', onSelect: () => putAside([path], true) },
-        { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', onSelect: () => putAside([path], false) },
+        { label: 'Cut', icon: 'scissors', shortcut: 'Mod+X', onSelect: () => putAside([path], true) },
+        { label: 'Copy', icon: 'copy', shortcut: 'Mod+C', onSelect: () => putAside([path], false) },
       );
     }
-    list.push({ label: 'Paste', icon: 'clipboard', shortcut: 'Ctrl+V', disabled: atRoot, onSelect: () => void pasteFromMenu(dir).catch(failed) });
+    list.push({ label: 'Paste', icon: 'clipboard', shortcut: 'Mod+V', disabled: atRoot, onSelect: () => void pasteFromMenu(dir).catch(failed) });
     if (e) {
       list.push(
         'sep',
@@ -476,7 +477,7 @@ export function Explorer({ ws, onAddFile, onAddFolder, onTerminal, onAsk }: Prop
       ws.revealTick++;
       ws.changed();
     };
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    if (mod(e) && keyLetter(e) === 'a') {
       ws.chosen = new Set(visible.map((v) => v.path));
       if (!ws.selected) ws.selected = visible[0].path;
       ws.changed();

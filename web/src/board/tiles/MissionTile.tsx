@@ -13,6 +13,7 @@ import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { SegmentedControl } from '../../components/form';
 import { formatDateTime } from '../../lib/format';
+import { fmt } from '../../lib/keys';
 import type { Session } from '../../lib/types';
 import { isAgentSession, orchError, sendCommand } from '../../orch/actions';
 import { orchApi } from '../../orch/api';
@@ -198,7 +199,7 @@ function MissionTileImpl({ id, data, selected }: NodeProps<FlowNode>) {
       </footer>
       {del && (
         <ConfirmDialog title={`Delete ${d.title}?`} confirmLabel="Delete tile" danger onClose={() => setDel(false)} onConfirm={() => ctl.deleteNodes([id])}>
-          <p>Its wires are removed; the consoles keep running{active ? ' and the mission goes on in the lead’s thread' : ''}. Undo (Ctrl+Z) brings the tile and its wires back.</p>
+          <p>Its wires are removed; the consoles keep running{active ? ' and the mission goes on in the lead’s thread' : ''}. Undo ({fmt('Mod+Z')}) brings the tile and its wires back.</p>
         </ConfirmDialog>
       )}
     </TileFrame>

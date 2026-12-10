@@ -17,6 +17,7 @@ import { SegmentedControl } from '../../components/form';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { timeAgo } from '../../lib/format';
+import { fmt } from '../../lib/keys';
 import { useLayout } from '../../lib/layout';
 import { projectParts } from '../../lib/parts';
 import { ROOT_VALUE } from '../../lib/placement';
@@ -287,7 +288,7 @@ export default function MissionMap({ ctl, onClose, show }: { ctl: BoardControlle
           </section>
           <section className="mm-col" aria-label="Groups">
             <h3 className="mm-col-title">Groups</h3>
-            {groupsShown.length === 0 && <p className="mm-empty">{model.groups.length ? 'No group matches.' : touch ? 'No groups. Long-press a console on the board and pick Group console.' : 'No groups. Select consoles and press Ctrl+G.'}</p>}
+            {groupsShown.length === 0 && <p className="mm-empty">{model.groups.length ? 'No group matches.' : touch ? 'No groups. Long-press a console on the board and pick Group console.' : `No groups. Select consoles and press ${fmt('Mod+G')}.`}</p>}
             {groupsShown.map((g) => (
               <button key={g.id} type="button" className={`mm-item mm-group ${sel?.id === g.id ? 'is-selected' : ''}`} data-mm={`g:${g.id}`} onClick={() => setSel({ kind: 'group', id: g.id })}>
                 <span className="group-dot" style={{ background: `var(--tag-${g.color})` }} aria-hidden="true" />

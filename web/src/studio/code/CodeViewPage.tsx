@@ -35,6 +35,7 @@ import { NeedsYouChip } from '../../components/NeedsYouChip';
 import { EditorProjectSwitch } from '../../components/ProjectBar';
 import { openBoard } from '../../home/OpenChoice';
 import { pageTitle } from '../../lib/instance';
+import { fmt } from '../../lib/keys';
 import { setPageTitle } from '../../lib/title';
 import { boardOf, codePath, lastWorkspace, Link, navigate } from '../../lib/router';
 import type { Project, Workspace as Board } from '../../lib/types';
@@ -226,7 +227,7 @@ function RunControls({ bar }: { bar: PageBar }) {
         <Icon name="chevronDown" className="chev" />
       </button>
       <span className="cv-run-sep" aria-hidden="true" />
-      <Button size="sm" variant="ghost" iconOnly icon="play" className="cv-play" aria-label="Run without debugging (Ctrl+F5)" title="Run without debugging · Ctrl+F5" onClick={() => run('debug.run')} />
+      <Button size="sm" variant="ghost" iconOnly icon="play" className="cv-play" aria-label={`Run without debugging (${fmt('Mod+F5')})`} title={`Run without debugging · ${fmt('Mod+F5')}`} onClick={() => run('debug.run')} />
       <Button size="sm" variant="ghost" iconOnly icon="bug" className="cv-debug" aria-label="Start debugging (F5)" title="Start debugging · F5" onClick={() => run('debug.start')} />
     </span>
   );
@@ -250,16 +251,16 @@ function CodeViewBar({ project, bar, board, onBoard }: { project: Project; bar: 
       <ViewSwitch project={project} />
       <span className="spacer" />
       {!phone && (
-        <button type="button" className="wb-command-center cv-quick" onClick={() => quickOpen('')} title="Go to file · Ctrl+P">
+        <button type="button" className="wb-command-center cv-quick" onClick={() => quickOpen('')} title={`Go to file · ${fmt('Mod+P')}`}>
           <Icon name="search" />
           <span className="truncate">Go to file, or &gt; for commands</span>
-          <kbd>Ctrl P</kbd>
+          <kbd>{fmt('Mod+P')}</kbd>
         </button>
       )}
       <span className="spacer" />
       {!phone && <RunControls bar={bar} />}
       {!phone && dirty > 0 && (
-        <Button size="sm" variant="primary" icon="save" onClick={() => void ws.saveAll()} title="Save all · Ctrl+Alt+S">
+        <Button size="sm" variant="primary" icon="save" onClick={() => void ws.saveAll()} title={`Save all · ${fmt('Mod+Alt+S')}`}>
           Save {dirty}
         </Button>
       )}
@@ -274,7 +275,7 @@ function CodeViewBar({ project, bar, board, onBoard }: { project: Project; bar: 
       )}
       {!phone && (
         <>
-          <Button size="sm" variant="ghost" iconOnly icon="search" className="cv-icon" aria-label="Search in files (Ctrl+Shift+F)" title="Search in files · Ctrl+Shift+F" onClick={() => bar.view('search')} />
+          <Button size="sm" variant="ghost" iconOnly icon="search" className="cv-icon" aria-label={`Search in files (${fmt('Mod+Shift+F')})`} title={`Search in files · ${fmt('Mod+Shift+F')}`} onClick={() => bar.view('search')} />
           <Button size="sm" variant="ghost" iconOnly icon="settings" className="cv-icon" aria-label="Settings" title="NextBoard settings" onClick={() => navigate('/settings')} />
         </>
       )}

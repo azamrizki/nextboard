@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from 'react';
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/form';
 import { Icon } from '../components/Icon';
+import { fmt } from '../lib/keys';
 import type { BoardNode, Op } from '../lib/types';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { duplicate } from './clipboard';
@@ -287,7 +288,7 @@ export function Inspector({ ctl, ui, selection, tool, penColor, penWidth }: {
           <div className="insp-actions">
             <Button size="sm" variant="ghost" iconOnly icon="front" aria-label="Bring to front" title="Bring to front" onClick={() => ctl.zOrder(ids, 'front')} />
             <Button size="sm" variant="ghost" iconOnly icon="back" aria-label="Send to back" title="Send to back" onClick={() => ctl.zOrder(ids, 'back')} />
-            <Button size="sm" variant="ghost" iconOnly icon="duplicate" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={() => duplicate(ctl, ids)} />
+            <Button size="sm" variant="ghost" iconOnly icon="duplicate" aria-label="Duplicate" title={`Duplicate (${fmt('Mod+D')})`} onClick={() => duplicate(ctl, ids)} />
             <Button size="sm" variant="danger-ghost" iconOnly icon="trash" aria-label="Delete" title="Delete (Del)" onClick={() => ctl.deleteNodes(ids)} />
           </div>
         </div>

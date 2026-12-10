@@ -9,6 +9,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { SettingRow, SwitchRow } from '../components/Switch';
 import { toast } from '../components/Toast';
+import { fmt } from '../lib/keys';
 import type { HubEvent } from '../lib/types';
 import { money, useProviders } from '../providers/providers';
 import { store, useSettings } from '../store';
@@ -117,7 +118,7 @@ export function AssistantSettings() {
         </div>
         <SwitchRow
           title="Use the assistant"
-          hint="Experimental: it may change, and not every engine has been tried yet. A spoken assistant for all of NextBoard: who needs you, tell an agent, ask the lead, open a board, or talk to a NextCode chat. The Assistant button in the header, or Ctrl+Space."
+          hint={`Experimental: it may change, and not every engine has been tried yet. A spoken assistant for all of NextBoard: who needs you, tell an agent, ask the lead, open a board, or talk to a NextCode chat. The Assistant button in the header, or ${fmt('Ctrl+Space')}.`}
           checked={v.assistant}
           onChange={(on) => void patch({ assistant: on })}
         />

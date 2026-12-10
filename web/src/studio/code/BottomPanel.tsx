@@ -6,6 +6,7 @@
 // there, or moved there and back; its shell keeps running through every move.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { fmt } from '../../lib/keys';
 import { useConsoleThemeAttr } from '../../lib/theme';
 import { api, errorMessage } from '../../api';
 import { useTerminal } from '../../board/useTerminal';
@@ -388,7 +389,7 @@ export function BottomPanel({ ws, workspaceId }: { ws: Workspace; workspaceId: s
           iconOnly
           icon="close"
           aria-label="Close panel"
-          title="Close panel · Ctrl+`"
+          title={`Close panel · ${fmt('Ctrl+`')}`}
           onClick={() => {
             ws.panelOpen = false;
             ws.changed();

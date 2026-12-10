@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as RClipboardEvent, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { ContextMenu, type MenuEntry } from '../components/Menu';
 import { toast } from '../components/Toast';
+import { fmt, keyLetter, mod as isMod } from '../lib/keys';
 import { boolOf, checkValue, editText, keyFits, type ColumnSpec } from './cellType';
 import { CellEditor, type Move } from './CellEditor';
 import { AdvancedCopy, AdvancedPaste } from './ClipDialogs';
@@ -23,6 +24,9 @@ import type { FkSource } from './fkLookup';
 import { ColumnFilter, GridPopover } from './GridMenus';
 import { useGridLayout, visibleOrder } from './gridLayout';
 import type { Cell, Filter } from './types';
+
+/** Marks rows to go on Save (⌘⌫ on a Mac, which may have no Delete key). */
+export const DELETE_ROW = 'Mod+Delete|mac:Mod+Backspace';
 
 export interface GridColumn {
   name: string;
@@ -393,7 +397,7 @@ export function DataGrid(p: GridProps) {
   const copySelection = async () => {
     const n = targetRows().length;
     if (await copyText(selectionText())) toast.success(`Copied ${plural(nCells, 'cell')}${n > 1 ? ` of ${plural(n, 'row')}` : ''}`);
-    else toast.error('The browser did not let the copy through: use Ctrl C');
+    else toast.error(`The browser did not let the copy through: use ${fmt('Mod+C')}`);
   };
 
   const pasteText = (text: string) => {
@@ -451,7 +455,7 @@ export function DataGrid(p: GridProps) {
 
   const pasteFromMenu = async () => {
     const t = await readClipboard();
-    if (t === null) toast.error('The browser keeps the clipboard from the page: press Ctrl V on the grid');
+    if (t === null) toast.error(`The browser keeps the clipboard from the page: press ${fmt('Mod+V')} on the grid`);
     else pasteText(t);
   };
 
@@ -609,8 +613,8 @@ export function DataGrid(p: GridProps) {
 
   const onKey = (e: RKeyboardEvent) => {
     if (editing || !own(e.target)) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const mod = isMod(e);
+    const key = e.key.length === 1 ? keyLetter(e) : e.key;
     if (mod && key === 'a') {
       e.preventDefault();
       setRowSel(total > 0 ? between(0, total - 1) : []);
@@ -735,16 +739,16 @@ export function DataGrid(p: GridProps) {
     const open = p.onOpenRow;
     if (open && at.r >= added.length && rows.length === 1) items.push({ label: 'Open the row', icon: 'table', shortcut: 'Space', onSelect: () => open(at.r - added.length) });
     items.push(
-      { label: one ? 'Copy' : `Copy ${plural(nCells, 'cell')}`, icon: 'copy', shortcut: 'Ctrl C', onSelect: () => void copySelection() },
-      { label: 'Advanced copy…', icon: 'copy', shortcut: 'Ctrl Shift C', onSelect: () => setCopyDlg(copySource()) },
+      { label: one ? 'Copy' : `Copy ${plural(nCells, 'cell')}`, icon: 'copy', shortcut: 'Mod+C', onSelect: () => void copySelection() },
+      { label: 'Advanced copy…', icon: 'copy', shortcut: 'Mod+Shift+C', onSelect: () => setCopyDlg(copySource()) },
     );
     if (p.editable) {
       items.push(
-        { label: 'Paste', icon: 'clipboard', shortcut: 'Ctrl V', onSelect: () => void pasteFromMenu() },
-        { label: 'Advanced paste…', icon: 'clipboard', shortcut: 'Ctrl Shift V', onSelect: () => void openPaste() },
+        { label: 'Paste', icon: 'clipboard', shortcut: 'Mod+V', onSelect: () => void pasteFromMenu() },
+        { label: 'Advanced paste…', icon: 'clipboard', shortcut: 'Mod+Shift+V', onSelect: () => void openPaste() },
         'sep',
         { label: one ? 'Empty the cell' : `Empty ${plural(nCells, 'cell')}`, icon: 'eraser', shortcut: 'Delete', onSelect: emptyCells },
-        { label: 'Set NULL', icon: 'close', shortcut: 'Ctrl Shift N', disabled: targetCols().every((k) => p.columns[vis[k]].spec?.nullable === false), onSelect: nullCells },
+        { label: 'Set NULL', icon: 'close', shortcut: 'Mod+Shift+N', disabled: targetCols().every((k) => p.columns[vis[k]].spec?.nullable === false), onSelect: nullCells },
       );
       const back = editedCells();
       if (back.length) items.push({ label: back.length === 1 ? 'Restore the original value' : `Restore ${back.length} original values`, icon: 'undo', onSelect: () => put(back) });
@@ -768,12 +772,12 @@ export function DataGrid(p: GridProps) {
       items.push('sep');
       if (p.onNewRow) items.push({ label: 'New row', icon: 'plus', shortcut: 'Alt Insert', onSelect: p.onNewRow });
       const dup = p.onDuplicate;
-      if (dup) items.push({ label: rows.length === 1 ? 'Duplicate the row' : `Duplicate ${plural(rows.length, 'row')}`, icon: 'duplicate', shortcut: 'Ctrl D', onSelect: () => dup(rows) });
+      if (dup) items.push({ label: rows.length === 1 ? 'Duplicate the row' : `Duplicate ${plural(rows.length, 'row')}`, icon: 'duplicate', shortcut: 'Mod+D', onSelect: () => dup(rows) });
       if (p.onToggleDelete)
         items.push(
           allDeleted()
-            ? { label: rows.length === 1 ? 'Keep the row' : `Keep ${plural(rows.length, 'row')}`, icon: 'undo', shortcut: 'Ctrl Delete', onSelect: toggleDelete }
-            : { label: rows.length === 1 ? 'Delete the row' : `Delete ${plural(rows.length, 'row')}`, icon: 'trash', danger: true, shortcut: 'Ctrl Delete', onSelect: toggleDelete },
+            ? { label: rows.length === 1 ? 'Keep the row' : `Keep ${plural(rows.length, 'row')}`, icon: 'undo', shortcut: DELETE_ROW, onSelect: toggleDelete }
+            : { label: rows.length === 1 ? 'Delete the row' : `Delete ${plural(rows.length, 'row')}`, icon: 'trash', danger: true, shortcut: DELETE_ROW, onSelect: toggleDelete },
         );
     }
     return items;

@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
+import { fmt } from '../../lib/keys';
 import { currentTheme, languageFor, monaco } from './monaco';
 import { nameOf, type Tab, type Workspace } from './workspace';
 
@@ -71,7 +72,7 @@ export function ProposalPane({ ws, tab, font }: { ws: Workspace; tab: Tab; font:
         <Button size="sm" variant="ghost" icon="close" onClick={() => ws.ide.reject(name)}>
           Reject
         </Button>
-        <Button size="sm" variant="primary" icon="check" title="Accept · Ctrl+S" onClick={() => ws.ide.accept(name)}>
+        <Button size="sm" variant="primary" icon="check" title={`Accept · ${fmt('Mod+S')}`} onClick={() => ws.ide.accept(name)}>
           Accept
         </Button>
       </div>

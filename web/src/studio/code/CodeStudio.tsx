@@ -33,6 +33,7 @@ import { pushAside, type Moved } from '../../board/pushAside';
 import { TileHead, useSize } from '../../board/tiles/common';
 import { KeyBar } from '../../board/KeyBar';
 import { prefs } from '../../lib/format';
+import { fmt, keyLetter, mod as isMod } from '../../lib/keys';
 import { useLayout } from '../../lib/layout';
 import { EditorKeyBar } from './EditorKeyBar';
 import { Button } from '../../components/Button';
@@ -136,15 +137,15 @@ const cardTitle = (project: Project, ws: Workspace) => (projectParts(project).le
 const DbSideView = lazy(() => import('./tools/DbSideView'));
 
 const ACTIVITY: { view: SideView; icon: IconName; label: string; keys?: string }[] = [
-  { view: 'files', icon: 'file', label: 'Explorer', keys: 'Ctrl+Shift+E' },
-  { view: 'search', icon: 'search', label: 'Search', keys: 'Ctrl+Shift+F' },
-  { view: 'scm', icon: 'branch', label: 'Source Control', keys: 'Ctrl+Shift+G' },
+  { view: 'files', icon: 'file', label: 'Explorer', keys: 'Mod+Shift+E' },
+  { view: 'search', icon: 'search', label: 'Search', keys: 'Mod+Shift+F' },
+  { view: 'scm', icon: 'branch', label: 'Source Control', keys: 'Mod+Shift+G' },
   { view: 'review', icon: 'checklist', label: 'Review' },
-  { view: 'debug', icon: 'bug', label: 'Run and Debug', keys: 'Ctrl+Shift+D' },
+  { view: 'debug', icon: 'bug', label: 'Run and Debug', keys: 'Mod+Shift+D' },
   { view: 'laravel', icon: 'layers', label: 'Laravel' },
-  { view: 'extensions', icon: 'puzzle', label: 'Extensions', keys: 'Ctrl+Shift+X' },
+  { view: 'extensions', icon: 'puzzle', label: 'Extensions', keys: 'Mod+Shift+X' },
   { view: 'databases', icon: 'database', label: 'Databases' },
-  { view: 'agents', icon: 'sparkle', label: 'Ask', keys: 'Ctrl+L' },
+  { view: 'agents', icon: 'sparkle', label: 'Ask', keys: 'Mod+L' },
 ];
 
 type PickKind = 'language' | 'indent' | 'eol' | 'encoding' | 'theme';
@@ -705,12 +706,12 @@ function Workbench({
     const ed = ws.activeEditor();
     const prefToggle = (label: string, key: 'minimap' | 'wordWrap' | 'stickyScroll' | 'renderWhitespace' | 'formatOnSave') => ({ id: `pref.${key}`, label, run: () => ws.setPrefs({ [key]: !ws.editorPrefs[key] }) });
     const list: Command[] = [
-      { id: 'file.save', label: 'File: Save', keys: 'Ctrl+S', icon: 'save', run: () => doc && void ws.save(doc.path) },
-      { id: 'file.saveAll', label: 'File: Save All', keys: 'Ctrl+Alt+S', icon: 'save', run: () => void ws.saveAll() },
+      { id: 'file.save', label: 'File: Save', keys: 'Mod+S', icon: 'save', run: () => doc && void ws.save(doc.path) },
+      { id: 'file.saveAll', label: 'File: Save All', keys: 'Mod+Alt+S', icon: 'save', run: () => void ws.saveAll() },
       { id: 'file.close', label: 'View: Close Editor', keys: 'Alt+W', icon: 'close', run: () => ws.group.active && ws.closeTab(ws.activeGroup, ws.group.active) },
       // the active tab, whatever it shows (a file, a view, an agent)
-      { id: 'view.pin', label: 'View: Pin Editor', keys: 'Ctrl+K Shift+Enter', icon: 'pin', run: () => ws.group.active && ws.setPinned(ws.activeGroup, ws.group.active, true) },
-      { id: 'view.unpin', label: 'View: Unpin Editor', keys: 'Ctrl+K Shift+Enter', icon: 'pin', run: () => ws.group.active && ws.setPinned(ws.activeGroup, ws.group.active, false) },
+      { id: 'view.pin', label: 'View: Pin Editor', keys: 'Mod+K Shift+Enter', icon: 'pin', run: () => ws.group.active && ws.setPinned(ws.activeGroup, ws.group.active, true) },
+      { id: 'view.unpin', label: 'View: Unpin Editor', keys: 'Mod+K Shift+Enter', icon: 'pin', run: () => ws.group.active && ws.setPinned(ws.activeGroup, ws.group.active, false) },
       { id: 'view.lock', label: 'View: Lock Editor', icon: 'lock', run: () => ws.group.active && ws.setLocked(ws.activeGroup, ws.group.active, true) },
       { id: 'view.unlock', label: 'View: Unlock Editor', icon: 'unlock', run: () => ws.group.active && ws.setLocked(ws.activeGroup, ws.group.active, false) },
       // in a Root card without an open file: the active part's folder (no file goes at the virtual root)
@@ -749,9 +750,9 @@ function Workbench({
             .catch((err) => toast.error(errorMessage(err)));
         },
       },
-      { id: 'bookmarks.toggle', label: 'Bookmarks: Toggle', keys: 'Ctrl+Alt+K', icon: 'bookmark', run: () => doc && toggleBookmark(ws, doc.path, ed?.getPosition()?.lineNumber ?? 1) },
-      { id: 'bookmarks.next', label: 'Bookmarks: Next', keys: 'Ctrl+Alt+L', icon: 'arrowDown', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, 1) },
-      { id: 'bookmarks.prev', label: 'Bookmarks: Previous', keys: 'Ctrl+Alt+J', icon: 'arrowUp', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, -1) },
+      { id: 'bookmarks.toggle', label: 'Bookmarks: Toggle', keys: 'Mod+Alt+K', icon: 'bookmark', run: () => doc && toggleBookmark(ws, doc.path, ed?.getPosition()?.lineNumber ?? 1) },
+      { id: 'bookmarks.next', label: 'Bookmarks: Next', keys: 'Mod+Alt+L', icon: 'arrowDown', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, 1) },
+      { id: 'bookmarks.prev', label: 'Bookmarks: Previous', keys: 'Mod+Alt+J', icon: 'arrowUp', run: () => jumpBookmark(ws, doc?.path, ed?.getPosition()?.lineNumber ?? 1, -1) },
       { id: 'bookmarks.list', label: 'Bookmarks: List', icon: 'bookmark', run: () => listBookmarks(ws) },
       { id: 'git.graph', label: 'Git: Open Commit Graph', icon: 'branch', run: () => ws.openView({ kind: 'graph' }, { pin: true }) },
       { id: 'file.localHistory', label: 'File: Local History', icon: 'history', run: () => doc && ws.openView({ kind: 'history', path: doc.path }) },
@@ -769,16 +770,16 @@ function Workbench({
             { id: 'eslint.deny', label: 'ESLint: Stop Running in This Project', icon: 'close', run: () => allowESLint(ws, false) },
           ] as Command[])
         : []),
-      { id: 'view.split', label: 'View: Split Editor', keys: 'Ctrl+\\', icon: 'layout', run: () => ws.splitRight() },
-      { id: 'view.splitDown', label: 'View: Split Editor Down', keys: 'Ctrl+K Ctrl+\\', icon: 'splitDown', run: () => ws.splitDown() },
-      { id: 'view.sidebar', label: 'View: Toggle Side Bar', keys: 'Ctrl+B', run: () => ((ws.sideOpen = !ws.sideOpen), ws.changed()) },
-      { id: 'view.panel', label: 'View: Toggle Panel', keys: 'Ctrl+J', run: togglePanel },
-      { id: 'view.explorer', label: 'View: Show Explorer', keys: 'Ctrl+Shift+E', icon: 'file', run: () => showView('files') },
-      { id: 'view.search', label: 'View: Show Search', keys: 'Ctrl+Shift+F', icon: 'search', run: () => showView('search') },
-      { id: 'view.scm', label: 'View: Show Source Control', keys: 'Ctrl+Shift+G', icon: 'branch', run: () => showView('scm') },
-      { id: 'view.agents', label: 'View: Show Ask', keys: 'Ctrl+L', icon: 'sparkle', run: () => askAgent() },
+      { id: 'view.split', label: 'View: Split Editor', keys: 'Mod+\\', icon: 'layout', run: () => ws.splitRight() },
+      { id: 'view.splitDown', label: 'View: Split Editor Down', keys: 'Mod+K Mod+\\', icon: 'splitDown', run: () => ws.splitDown() },
+      { id: 'view.sidebar', label: 'View: Toggle Side Bar', keys: 'Mod+B', run: () => ((ws.sideOpen = !ws.sideOpen), ws.changed()) },
+      { id: 'view.panel', label: 'View: Toggle Panel', keys: 'Mod+J', run: togglePanel },
+      { id: 'view.explorer', label: 'View: Show Explorer', keys: 'Mod+Shift+E', icon: 'file', run: () => showView('files') },
+      { id: 'view.search', label: 'View: Show Search', keys: 'Mod+Shift+F', icon: 'search', run: () => showView('search') },
+      { id: 'view.scm', label: 'View: Show Source Control', keys: 'Mod+Shift+G', icon: 'branch', run: () => showView('scm') },
+      { id: 'view.agents', label: 'View: Show Ask', keys: 'Mod+L', icon: 'sparkle', run: () => askAgent() },
       { id: 'claude.mention', label: 'Agents: Send Selection to Console', keys: 'Alt+K', icon: 'message', run: () => ws.actions.mention?.() },
-      { id: 'agents.toggle', label: 'View: Toggle Agents Side Bar', keys: 'Ctrl+Alt+B', icon: 'bot', run: () => ((ws.rightOpen = !ws.rightOpen), ws.changed()) },
+      { id: 'agents.toggle', label: 'View: Toggle Agents Side Bar', keys: 'Mod+Alt+B', icon: 'bot', run: () => ((ws.rightOpen = !ws.rightOpen), ws.changed()) },
       ...choices.agents.flatMap<Command>((a) => [
         // a phone's Code view has no side bar: a tab there (pageSide.ts)
         { id: `agents.side.${a.id}`, label: `Agents: Open ${a.name} in the Side Bar`, icon: 'bot', run: () => void startAgentPane(ws, ctl.workspaceId, a, noSideBar(ws) ? 'tab' : 'side', undefined, nodeId, nodeId ? undefined : ctl) },
@@ -788,11 +789,11 @@ function Workbench({
       { id: 'agents.orch.tab', label: 'Agents: Open Orchestrator in a New Tab', icon: 'orchestrator', run: () => ws.placePane(ORCHESTRATOR_PANE, 'tab') },
       { id: 'ai.explain', label: 'AI: Explain This', icon: 'sparkle', run: () => askAgent(undefined, 'Explain this code.') },
       { id: 'ai.bugs', label: 'AI: Find Bugs Here', icon: 'sparkle', run: () => askAgent(undefined, 'Look for bugs in this code. Say what is wrong and why, most serious first.') },
-      { id: 'view.debug', label: 'View: Show Run and Debug', keys: 'Ctrl+Shift+D', icon: 'bug', run: () => showView('debug') },
+      { id: 'view.debug', label: 'View: Show Run and Debug', keys: 'Mod+Shift+D', icon: 'bug', run: () => showView('debug') },
       ...(ws.parts.some((pt) => pt.laravel?.detected) ? [{ id: 'view.laravel', label: 'View: Show Laravel', icon: 'layers' as const, run: () => showView('laravel') }] : []),
-      { id: 'view.extensions', label: 'View: Show Extensions', keys: 'Ctrl+Shift+X', icon: 'puzzle', run: () => showView('extensions') },
+      { id: 'view.extensions', label: 'View: Show Extensions', keys: 'Mod+Shift+X', icon: 'puzzle', run: () => showView('extensions') },
       { id: 'debug.start', label: 'Debug: Start Debugging', keys: 'F5', icon: 'play', run: () => void startDebug() },
-      { id: 'debug.run', label: 'Debug: Run Without Debugging', keys: 'Ctrl+F5', icon: 'play', run: () => void startDebug(true) },
+      { id: 'debug.run', label: 'Debug: Run Without Debugging', keys: 'Mod+F5', icon: 'play', run: () => void startDebug(true) },
       { id: 'debug.stop', label: 'Debug: Stop', keys: 'Shift+F5', icon: 'stop', run: () => void ws.debug.stop() },
       { id: 'debug.toggle', label: 'Debug: Toggle Breakpoint', keys: 'F9', icon: 'bug', run: () => toggleBreakpointHere() },
       { id: 'debug.launch', label: 'Debug: Open launch.json', icon: 'sliders', run: () => void ws.debug.openLaunchJson() },
@@ -803,8 +804,8 @@ function Workbench({
       { id: 'view.output', label: 'View: Show Output', run: () => ((ws.panelOpen = true), (ws.panelView = 'output'), ws.changed()) },
       { id: 'term.new', label: 'Terminal: Create New Terminal', icon: 'terminal', run: () => void newTerminal(ws, ctl.workspaceId) },
       { id: 'term.toggle', label: 'Terminal: Toggle Terminal', keys: 'Ctrl+`', icon: 'terminal', run: togglePanel },
-      { id: 'ai.edit', label: 'AI: Edit with AI', keys: 'Ctrl+I', icon: 'sparkle', run: () => setAiOpen(true) },
-      { id: 'ai.ask', label: 'AI: Ask an Agent About the Selection', keys: 'Ctrl+L', icon: 'sparkle', run: () => askAgent() },
+      { id: 'ai.edit', label: 'AI: Edit with AI', keys: 'Mod+I', icon: 'sparkle', run: () => setAiOpen(true) },
+      { id: 'ai.ask', label: 'AI: Ask an Agent About the Selection', keys: 'Mod+L', icon: 'sparkle', run: () => askAgent() },
       { id: 'lsp.restart', label: 'Language Servers: Restart', icon: 'restart', run: () => ws.parts.forEach((pt) => pt.lsp.restart()) },
       { id: 'lang.pick', label: 'Change Language Mode', run: () => pick('language') },
       { id: 'lang.indent', label: 'Change Indentation', run: () => pick('indent') },
@@ -850,8 +851,8 @@ function Workbench({
       }
       const t = e.target as HTMLElement | null;
       const inTerminal = !!t?.closest?.('.xterm');
-      const mod = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
+      const mod = isMod(e);
+      const k = keyLetter(e);
       const stop = () => {
         e.preventDefault();
         e.stopPropagation();
@@ -1180,22 +1181,22 @@ function Workbench({
         // project switcher (the Code view and the board header have one)
         title={cardTitle(project, ws)}
         meta={
-          <button type="button" className="wb-command-center nodrag" onClick={() => setPalette({ initial: '' })} title="Go to file · Ctrl+P">
+          <button type="button" className="wb-command-center nodrag" onClick={() => setPalette({ initial: '' })} title={`Go to file · ${fmt('Mod+P')}`}>
             <Icon name="search" />
             <span className="truncate">Go to file, or &gt; for commands</span>
-            <kbd>Ctrl P</kbd>
+            <kbd>{fmt('Mod+P')}</kbd>
           </button>
         }
         actions={
           <span className="wb-title-tools nodrag">
             {dirtyCount > 0 && (
-              <Button size="sm" variant="ghost" icon="save" onClick={() => void ws.saveAll()} title="Save all · Ctrl+Alt+S">
+              <Button size="sm" variant="ghost" icon="save" onClick={() => void ws.saveAll()} title={`Save all · ${fmt('Mod+Alt+S')}`}>
                 Save {dirtyCount}
               </Button>
             )}
-            <Button size="sm" variant={ws.sideOpen ? 'secondary' : 'ghost'} iconOnly icon="layout" aria-label="Toggle side bar (Ctrl+B)" aria-pressed={ws.sideOpen} title="Side bar · Ctrl+B" onClick={() => ((ws.sideOpen = !ws.sideOpen), ws.changed())} />
-            <Button size="sm" variant={ws.rightOpen ? 'secondary' : 'ghost'} iconOnly icon="bot" aria-label="Toggle agents side bar (Ctrl+Alt+B)" aria-pressed={ws.rightOpen} title="Agents side bar · Ctrl+Alt+B" onClick={() => ((ws.rightOpen = !ws.rightOpen), ws.changed())} />
-            <Button size="sm" variant={ws.panelOpen ? 'secondary' : 'ghost'} iconOnly icon="terminal" aria-label="Toggle panel (Ctrl+`)" aria-pressed={ws.panelOpen} title="Terminal panel · Ctrl+`" onClick={togglePanel} />
+            <Button size="sm" variant={ws.sideOpen ? 'secondary' : 'ghost'} iconOnly icon="layout" aria-label={`Toggle side bar (${fmt('Mod+B')})`} aria-pressed={ws.sideOpen} title={`Side bar · ${fmt('Mod+B')}`} onClick={() => ((ws.sideOpen = !ws.sideOpen), ws.changed())} />
+            <Button size="sm" variant={ws.rightOpen ? 'secondary' : 'ghost'} iconOnly icon="bot" aria-label={`Toggle agents side bar (${fmt('Mod+Alt+B')})`} aria-pressed={ws.rightOpen} title={`Agents side bar · ${fmt('Mod+Alt+B')}`} onClick={() => ((ws.rightOpen = !ws.rightOpen), ws.changed())} />
+            <Button size="sm" variant={ws.panelOpen ? 'secondary' : 'ghost'} iconOnly icon="terminal" aria-label={`Toggle panel (${fmt('Ctrl+`')})`} aria-pressed={ws.panelOpen} title={`Terminal panel · ${fmt('Ctrl+`')}`} onClick={togglePanel} />
             <Button size="sm" variant={filled ? 'secondary' : 'ghost'} iconOnly className="wb-fill" icon={filled ? 'fullscreenExit' : 'fullscreen'} aria-label={filled ? 'Back to the card’s own size' : 'Fill the board view'} aria-pressed={filled} title={filled ? 'Back to the card’s own size' : 'Fill the board view'} onClick={toggleFill} />
           </span>
         }
@@ -1212,7 +1213,7 @@ function Workbench({
               className={`wb-activity-btn ${sideShown && ws.side === a.view ? 'is-active' : ''}`}
               aria-label={a.label}
               aria-pressed={sideShown && ws.side === a.view}
-              title={a.keys ? `${a.label} · ${a.keys}` : a.label}
+              title={a.keys ? `${a.label} · ${fmt(a.keys)}` : a.label}
               onClick={() => showView(a.view)}
             >
               <Icon name={a.icon} />
@@ -1231,7 +1232,7 @@ function Workbench({
                 aria-label={t.label}
                 aria-pressed={toolShown(t)}
                 aria-haspopup={t.menu ? 'menu' : undefined}
-                title={t.keys ? `${t.label} · ${t.keys}` : t.label}
+                title={t.keys ? `${t.label} · ${fmt(t.keys)}` : t.label}
                 data-tool={t.kind}
                 onClick={(e) => (t.menu ? toolMenuAt(e, t.label, t.menu) : openTool(ws, t.kind))}
               >
@@ -1246,7 +1247,7 @@ function Workbench({
           <span className="spacer" />
           {page && !phone && (
             <>
-              <button type="button" className={`wb-activity-btn ${ws.panelOpen ? 'is-active' : ''}`} aria-label="Toggle panel (Ctrl+`)" aria-pressed={ws.panelOpen} title="Terminal panel · Ctrl+`" onClick={togglePanel}>
+              <button type="button" className={`wb-activity-btn ${ws.panelOpen ? 'is-active' : ''}`} aria-label={`Toggle panel (${fmt('Ctrl+`')})`} aria-pressed={ws.panelOpen} title={`Terminal panel · ${fmt('Ctrl+`')}`} onClick={togglePanel}>
                 <Icon name="terminal" />
               </button>
               <button
@@ -1254,7 +1255,7 @@ function Workbench({
                 className={`wb-activity-btn ${ws.panelOpen && ws.panelView === 'problems' ? 'is-active' : ''}`}
                 aria-label="Problems"
                 aria-pressed={ws.panelOpen && ws.panelView === 'problems'}
-                title="Problems · Ctrl+Shift+M"
+                title={`Problems · ${fmt('Mod+Shift+M')}`}
                 onClick={() => {
                   const shown = ws.panelOpen && ws.panelView === 'problems';
                   ws.panelOpen = !shown;
@@ -1322,9 +1323,9 @@ function Workbench({
             <button
               type="button"
               className={`wb-activity-btn ${ws.rightOpen ? 'is-active' : ''}`}
-              aria-label="Toggle the lead and agents side bar (Ctrl+Alt+B)"
+              aria-label={`Toggle the lead and agents side bar (${fmt('Mod+Alt+B')})`}
               aria-pressed={ws.rightOpen}
-              title="Lead and agents · Ctrl+Alt+B"
+              title={`Lead and agents · ${fmt('Mod+Alt+B')}`}
               onClick={() => ((ws.rightOpen = !ws.rightOpen), ws.changed())}
             >
               <Icon name="users" />
@@ -1336,9 +1337,9 @@ function Workbench({
             <button
               type="button"
               className={`wb-activity-btn ${ws.sideOpen ? 'is-active' : ''}`}
-              aria-label="Toggle side bar (Ctrl+B)"
+              aria-label={`Toggle side bar (${fmt('Mod+B')})`}
               aria-pressed={ws.sideOpen}
-              title="Side bar · Ctrl+B"
+              title={`Side bar · ${fmt('Mod+B')}`}
               onClick={() => ((ws.sideOpen = !ws.sideOpen), ws.changed())}
             >
               <Icon name="layout" />

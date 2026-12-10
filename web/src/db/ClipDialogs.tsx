@@ -6,6 +6,7 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from '../components/Button';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
+import { fmt } from '../lib/keys';
 import type { ColumnSpec } from './cellType';
 import { DEFAULT_COPY, copyText, formatCopy, headerMatch, parseClip, pasteValue, type CopyFormat, type CopyOptions, type CopySource, type PasteCell, type Sep } from './clip';
 
@@ -341,7 +342,7 @@ export function AdvancedPaste(p: {
         <textarea
           className="control db-clip-text"
           aria-label="Text to paste"
-          placeholder="Paste here (Ctrl V)"
+          placeholder={`Paste here (${fmt('Mod+V')})`}
           autoFocus
           spellCheck={false}
           value={raw}

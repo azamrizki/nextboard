@@ -21,6 +21,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { toast } from '../components/Toast';
+import { fmt } from '../lib/keys';
 import type { SocketState } from '../lib/socket';
 import type { Agent, Conversation, LaunchMode, Machine, Session } from '../lib/types';
 import { projectParts } from '../lib/parts';
@@ -165,7 +166,7 @@ export function useConsoleActions(nodeId: string, session: Session, machine: Mac
           <ConfirmDialog title="Close this terminal?" confirmLabel="Close terminal" danger onClose={close} onConfirm={() => ctl.deleteNodes([nodeId])}>
             <p>
               <strong>{handleOf(session)}</strong> on {machineNameOf(session)} will be killed and removed from the board. Its scrollback is
-              discarded. Undo (Ctrl+Z) starts a fresh terminal in its place.
+              discarded. Undo ({fmt('Mod+Z')}) starts a fresh terminal in its place.
             </p>
           </ConfirmDialog>
         );

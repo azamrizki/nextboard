@@ -25,6 +25,7 @@ import { Icon } from '../../components/Icon';
 import { Menu, type MenuEntry } from '../../components/Menu';
 import { toast } from '../../components/Toast';
 import { prefs } from '../../lib/format';
+import { fmt } from '../../lib/keys';
 import { navigate } from '../../lib/router';
 import { useLayout } from '../../lib/layout';
 import type { Agent, BoardNode, Project, Session } from '../../lib/types';
@@ -985,7 +986,7 @@ function PageSideBar({ ws }: { ws: Workspace }) {
             items={[
               { label: `New chat with ${lead}`, icon: 'plus', onSelect: () => (show('lead'), void newLeadChat(ws.projectId, lead)) },
               'sep',
-              { label: 'Hide the side bar', icon: 'close', title: 'Ctrl+Alt+B. The agents keep running', onSelect: () => ((ws.rightOpen = false), ws.changed()) },
+              { label: 'Hide the side bar', icon: 'close', title: `${fmt('Mod+Alt+B')}. The agents keep running`, onSelect: () => ((ws.rightOpen = false), ws.changed()) },
             ]}
           />
         </div>
@@ -1050,7 +1051,7 @@ function CardSideBar({ ws, workspaceId }: { ws: Workspace; workspaceId: string }
         <div className="wb-tabs-tools">
           <Menu label="Open an agent here" icon="plus" items={agentMenu(ws, workspaceId, choices, 'side')} />
           {active && <Button size="sm" variant="ghost" iconOnly icon="external" aria-label="Move to an editor tab" title="Move to an editor tab" onClick={() => ws.placePane(active, 'tab')} />}
-          <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="Hide the agents side bar" title="Hide · Ctrl+Alt+B (agents keep running)" onClick={() => ((ws.rightOpen = false), ws.changed())} />
+          <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="Hide the agents side bar" title={`Hide · ${fmt('Mod+Alt+B')} (agents keep running)`} onClick={() => ((ws.rightOpen = false), ws.changed())} />
         </div>
       </div>
       {active ? (

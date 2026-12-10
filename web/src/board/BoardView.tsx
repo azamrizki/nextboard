@@ -53,6 +53,7 @@ import { defaultPlacement, focusedPlacement, isMultiPart, lastPlacement, machine
 import { pendingPaneOf } from '../agents/jump';
 import { cardFor, cardForFile, cardPlacement, editorData, isEditor, partOfFile, type CodeFile } from './editorCards';
 import type { BoardNode, Op, Project, Workspace } from '../lib/types';
+import { fmt, mod as isMod } from '../lib/keys';
 import { useLayout } from '../lib/layout';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { store, useMachine, useNeedsYouIn } from '../store';
@@ -662,7 +663,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
   const groupSelection = useCallback(() => {
     const terms = ctl.selectedNodes().filter((n) => n.kind === 'terminal');
     if (!terms.length) {
-      toast.info('Select one or more consoles first, then press Ctrl+G to group them.');
+      toast.info(`Select one or more consoles first, then press ${fmt('Mod+G')} to group them.`);
       return;
     }
     const r = createGroupOps(ctl.nodes, terms.map((n) => n.id));
@@ -824,7 +825,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
         leaveFocus();
         return;
       }
-      const mod = e.ctrlKey || e.metaKey;
+      const mod = isMod(e);
       const ids = [...ctl.selection];
       const key = e.key;
       if (mod && !e.altKey) {
@@ -1528,7 +1529,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
       },
       { icon: 'image', label: 'Insert image', onSelect: () => pickImage(at) },
       { icon: 'globe', label: 'Web page', onSelect: () => insertNode('web', at) },
-      { icon: 'clipboard', label: 'Paste', shortcut: 'Ctrl+V', disabled: !clip, note: 'Nothing copied yet', onSelect: () => clip && pastePayload(ctl, clip, { x: at.x, y: at.y }) },
+      { icon: 'clipboard', label: 'Paste', shortcut: 'Mod+V', disabled: !clip, note: 'Nothing copied yet', onSelect: () => clip && pastePayload(ctl, clip, { x: at.x, y: at.y }) },
       {
         icon: 'shapes',
         label: 'Shapes and notes',
@@ -1602,7 +1603,7 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
     { icon: 'monitor', label: 'Desktop app', onSelect: () => ui.set({ appPicker: { at } }) },
     { icon: 'layout', label: 'Layouts', onSelect: () => togglePanel('layouts') },
     { icon: 'history', label: 'Snapshots', onSelect: () => togglePanel('snapshots') },
-    { icon: 'selectAll', label: 'Select all', shortcut: 'Ctrl+A', disabled: !ctl.nodes.length, note: 'The board is empty', onSelect: () => ctl.select(ctl.nodes.map((n) => n.id)) },
+    { icon: 'selectAll', label: 'Select all', shortcut: 'Mod+A', disabled: !ctl.nodes.length, note: 'The board is empty', onSelect: () => ctl.select(ctl.nodes.map((n) => n.id)) },
   ];
 
   const nodeMenu = (ids: string[], withDelete = true): MenuEntry[] => {
@@ -1611,8 +1612,8 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
     const terms = list.filter((n) => n.kind === 'terminal');
     const locked = list.length > 0 && list.every((n) => n.locked);
     const items: MenuEntry[] = [
-      { label: 'Duplicate', icon: 'duplicate', shortcut: 'Ctrl+D', onSelect: () => duplicate(ctl, ids) },
-      { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', onSelect: () => void copyIds(ids) },
+      { label: 'Duplicate', icon: 'duplicate', shortcut: 'Mod+D', onSelect: () => duplicate(ctl, ids) },
+      { label: 'Copy', icon: 'copy', shortcut: 'Mod+C', onSelect: () => void copyIds(ids) },
       { label: 'Bring to front', icon: 'front', onSelect: () => ctl.zOrder(ids, 'front') },
       { label: 'Send to back', icon: 'back', onSelect: () => ctl.zOrder(ids, 'back') },
     ];
@@ -1626,9 +1627,9 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
       icon: locked ? 'unlock' : 'lock',
       onSelect: () => ctl.apply(list.map((n) => ({ op: 'patch', id: n.id, set: { locked: !locked } }) as Op)),
     });
-    if (terms.length) items.push({ label: terms.length === 1 ? 'Group console' : `Group ${terms.length} consoles`, icon: 'group', shortcut: 'Ctrl+G', onSelect: groupSelection });
+    if (terms.length) items.push({ label: terms.length === 1 ? 'Group console' : `Group ${terms.length} consoles`, icon: 'group', shortcut: 'Mod+G', onSelect: groupSelection });
     if (list.some((n) => n.kind === 'group') || groupsTouching(ctl.nodes, terms.map((n) => n.id)).length)
-      items.push({ label: 'Ungroup', icon: 'ungroup', shortcut: 'Ctrl+Shift+G', onSelect: ungroupSelection });
+      items.push({ label: 'Ungroup', icon: 'ungroup', shortcut: 'Mod+Shift+G', onSelect: ungroupSelection });
     if (single && WIRE_SOURCES.has(single.kind))
       items.push({ label: 'Connect consoles…', icon: 'wire', onSelect: () => ui.set({ connectFrom: single.id }) });
     if (single && CONTENT_SOURCES.has(single.kind) && ctl.sync.state.edges.some((e) => e.kind === 'wire' && e.source === single.id))
@@ -2338,11 +2339,11 @@ function BoardCanvas({ ctl, project, focusSession }: { ctl: BoardController; pro
         >
           {ctl.nodes.some((x) => confirmDel.ids.includes(x.id) && x.kind === 'terminal' && isRunning(sessionOf(x))) ? (
             <p>
-              Running terminals are killed and their scrollback is discarded. Undo (Ctrl+Z) starts fresh terminals with the same preset,
+              Running terminals are killed and their scrollback is discarded. Undo ({fmt('Mod+Z')}) starts fresh terminals with the same preset,
               machine and folder.
             </p>
           ) : (
-            <p>Its wires are removed; the consoles keep running. Undo (Ctrl+Z) brings the card and its wires back.</p>
+            <p>Its wires are removed; the consoles keep running. Undo ({fmt('Mod+Z')}) brings the card and its wires back.</p>
           )}
         </ConfirmDialog>
       )}

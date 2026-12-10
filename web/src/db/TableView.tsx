@@ -19,11 +19,12 @@ import { FieldEditor } from './CellEditor';
 import { AdvancedCopy } from './ClipDialogs';
 import { copyText, DEFAULT_COPY, formatCopy, quickCopy, quoteIdent, sqlLiteral, type CopyFormat, type CopySource } from './clip';
 import { useConfirmRunner } from './Confirm';
-import { cellText, DataGrid, isNumType, numText, pillTone, type GridColumn, type GridFilters, type Put } from './DataGrid';
+import { cellText, DataGrid, DELETE_ROW, isNumType, numText, pillTone, type GridColumn, type GridFilters, type Put } from './DataGrid';
 import { DistinctPicker } from './DistinctPicker';
 import { useFkSources, type FkSource } from './fkLookup';
 import { GridPopover } from './GridMenus';
 import { loadLayout, visibleOrder } from './gridLayout';
+import { fmt, keyLetter, mod } from '../lib/keys';
 import { useLayout } from '../lib/layout';
 import { RecordView } from './RecordView';
 import { compactNum } from './Side';
@@ -374,7 +375,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   useEffect(() => {
     if (!pending) return;
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !e.shiftKey) {
+      if (mod(e) && keyLetter(e) === 's' && !e.shiftKey) {
         e.preventDefault();
         void commit();
       }
@@ -517,7 +518,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   // Ctrl Z, Ctrl Y (Ctrl Shift Z) outside a field
   const onKeys = (e: RKeyboardEvent) => {
     const t = e.target as HTMLElement;
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || t.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return;
+    if (!mod(e) || e.altKey || t.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) {
       e.preventDefault();
@@ -873,7 +874,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                     <Button size="sm" icon="pencil" ref={setBtn} onClick={() => setBulk(true)} aria-expanded={bulk}>
                       Set value…
                     </Button>
-                    <Button size="sm" icon="duplicate" onClick={() => duplicate(picked)} title="Ctrl D">
+                    <Button size="sm" icon="duplicate" onClick={() => duplicate(picked)} title={fmt('Mod+D')}>
                       Duplicate
                     </Button>
                     {picked.every((r) => r >= A && deleted.has(r - A)) ? (
@@ -881,14 +882,14 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                         Keep
                       </Button>
                     ) : (
-                      <Button size="sm" variant="danger-ghost" icon="trash" onClick={() => toggleDelete(picked)} title="Ctrl Delete: deleted on Save">
+                      <Button size="sm" variant="danger-ghost" icon="trash" onClick={() => toggleDelete(picked)} title={`${fmt(DELETE_ROW)}: deleted on Save`}>
                         Delete
                       </Button>
                     )}
                     <span className="db-bulk-sep" />
                   </>
                 )}
-                <Button size="sm" icon="copy" onClick={() => setCopyDlg(pickedSource())} title="Ctrl Shift C">
+                <Button size="sm" icon="copy" onClick={() => setCopyDlg(pickedSource())} title={fmt('Mod+Shift+C')}>
                   Advanced copy
                 </Button>
                 <Menu
@@ -940,8 +941,8 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
           <div className="db-foot">
             {pending > 0 ? (
               <>
-                <Button size="sm" variant="ghost" iconOnly icon="undo" aria-label="Undo (Ctrl Z)" title="Undo (Ctrl Z)" disabled={!undos.current.length} onClick={undo} />
-                <Button size="sm" variant="ghost" iconOnly icon="redo" aria-label="Redo (Ctrl Y)" title="Redo (Ctrl Y)" disabled={!redos.current.length} onClick={redo} />
+                <Button size="sm" variant="ghost" iconOnly icon="undo" aria-label={`Undo (${fmt('Mod+Z')})`} title={`Undo (${fmt('Mod+Z')})`} disabled={!undos.current.length} onClick={undo} />
+                <Button size="sm" variant="ghost" iconOnly icon="redo" aria-label={`Redo (${fmt('Mod+Y')})`} title={`Redo (${fmt('Mod+Y')})`} disabled={!redos.current.length} onClick={redo} />
                 <span className="db-changes">
                   <Icon name="pencil" />
                   {pending} change{pending === 1 ? '' : 's'}
@@ -960,13 +961,13 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                   </span>
                 )}
                 <Button size="sm" variant="primary" icon="check" disabled={invalid.length > 0} title={invalid.length ? 'Fix the red values first' : undefined} onClick={() => void commit()}>
-                  Save {!compact && <kbd className="db-kbd">Ctrl S</kbd>}
+                  Save {!compact && <kbd className="db-kbd">{fmt('Mod+S').replace(/\+/g, ' ')}</kbd>}
                 </Button>
               </>
             ) : canEdit && (undos.current.length > 0 || redos.current.length > 0) ? (
               <>
-                <Button size="sm" variant="ghost" iconOnly icon="undo" aria-label="Undo (Ctrl Z)" title="Undo (Ctrl Z)" disabled={!undos.current.length} onClick={undo} />
-                <Button size="sm" variant="ghost" iconOnly icon="redo" aria-label="Redo (Ctrl Y)" title="Redo (Ctrl Y)" disabled={!redos.current.length} onClick={redo} />
+                <Button size="sm" variant="ghost" iconOnly icon="undo" aria-label={`Undo (${fmt('Mod+Z')})`} title={`Undo (${fmt('Mod+Z')})`} disabled={!undos.current.length} onClick={undo} />
+                <Button size="sm" variant="ghost" iconOnly icon="redo" aria-label={`Redo (${fmt('Mod+Y')})`} title={`Redo (${fmt('Mod+Y')})`} disabled={!redos.current.length} onClick={redo} />
               </>
             ) : (
               !canEdit &&

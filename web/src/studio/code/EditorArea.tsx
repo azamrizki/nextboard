@@ -21,6 +21,7 @@ import { ContextMenu, Menu, type MenuEntry } from '../../components/Menu';
 import { Modal } from '../../components/Modal';
 import { toast } from '../../components/Toast';
 import { downloadMachineFile } from '../../lib/download';
+import { fmt, keyCaps, keyLetter, mod as isMod } from '../../lib/keys';
 import { filesApi, gitApi } from '../api';
 import { MarkdownView } from '../MarkdownView';
 import { waitJob } from '../store';
@@ -311,29 +312,29 @@ function MonacoView({ ws, group, gi, doc, tab }: { ws: Workspace; group: Group; 
   const hasSelection = !!edRef.current?.getSelection() && !edRef.current?.getSelection()?.isEmpty();
   const noun = hasSelection ? 'this code' : 'this file';
   const menuItems: MenuEntry[] = [
-    { label: 'Ask About This…', icon: 'sparkle', shortcut: 'Ctrl+L', onSelect: () => ws.actions.ask?.() },
+    { label: 'Ask About This…', icon: 'sparkle', shortcut: 'Mod+L', onSelect: () => ws.actions.ask?.() },
     { label: 'Explain', icon: 'message', onSelect: () => ws.actions.ask?.(`Explain ${noun}.`) },
     { label: 'Find Bugs', icon: 'alertCircle', onSelect: () => ws.actions.ask?.(`Look for bugs in ${noun}. Say what is wrong and why, most serious first.`) },
     { label: 'Write Tests', icon: 'checklist', onSelect: () => ws.actions.ask?.(`Write tests for ${noun}.`) },
-    { label: 'Edit with AI…', icon: 'pencil', shortcut: 'Ctrl+I', disabled: readOnly, onSelect: () => ws.actions.aiEdit?.() },
+    { label: 'Edit with AI…', icon: 'pencil', shortcut: 'Mod+I', disabled: readOnly, onSelect: () => ws.actions.aiEdit?.() },
     ...(ws.ide.consoles.length ? ([{ label: 'Send to Claude Code', icon: 'message', shortcut: 'Alt+K', onSelect: () => ws.actions.mention?.() }] as MenuEntry[]) : []),
     'sep',
     { label: 'Go to Definition', shortcut: 'F12', onSelect: run('editor.action.revealDefinition') },
     { label: 'Go to References', shortcut: 'Shift+F12', onSelect: run('editor.action.goToReferences') },
     { label: 'Peek Definition', shortcut: 'Alt+F12', onSelect: run('editor.action.peekDefinition') },
     { label: 'Rename Symbol', shortcut: 'F2', disabled: readOnly, onSelect: run('editor.action.rename') },
-    { label: 'Change All Occurrences', shortcut: 'Ctrl+F2', disabled: readOnly, onSelect: run('editor.action.changeAll') },
+    { label: 'Change All Occurrences', shortcut: 'Mod+F2', disabled: readOnly, onSelect: run('editor.action.changeAll') },
     { label: 'Format Document', shortcut: 'Shift+Alt+F', disabled: readOnly, onSelect: run('editor.action.formatDocument') },
     'sep',
-    { label: 'Cut', shortcut: 'Ctrl+X', disabled: readOnly, onSelect: run('editor.action.clipboardCutAction') },
-    { label: 'Copy', shortcut: 'Ctrl+C', onSelect: run('editor.action.clipboardCopyAction') },
-    { label: 'Paste', shortcut: 'Ctrl+V', disabled: readOnly, onSelect: run('editor.action.clipboardPasteAction') },
+    { label: 'Cut', shortcut: 'Mod+X', disabled: readOnly, onSelect: run('editor.action.clipboardCutAction') },
+    { label: 'Copy', shortcut: 'Mod+C', onSelect: run('editor.action.clipboardCopyAction') },
+    { label: 'Paste', shortcut: 'Mod+V', disabled: readOnly, onSelect: run('editor.action.clipboardPasteAction') },
     'sep',
     { label: 'Toggle Breakpoint', icon: 'bug', shortcut: 'F9', onSelect: () => { const l = edRef.current?.getPosition()?.lineNumber; if (l) ws.debug.toggleBreakpoint(doc.path, l); } },
     // not in the Code view, which has no board (DESIGN.md §3.19)
     ...(ws.actions.addToBoard ? ([{ label: 'Add to Board', icon: 'plus', onSelect: () => ws.actions.addToBoard?.(doc.path) }] as MenuEntry[]) : []),
     { label: 'Local History', icon: 'history', onSelect: () => ws.openView({ kind: 'history', path: doc.path }) },
-    { label: 'Toggle Bookmark', icon: 'bookmark', shortcut: 'Ctrl+Alt+K', onSelect: () => toggleBookmark(ws, doc.path, edRef.current?.getPosition()?.lineNumber ?? 1) },
+    { label: 'Toggle Bookmark', icon: 'bookmark', shortcut: 'Mod+Alt+K', onSelect: () => toggleBookmark(ws, doc.path, edRef.current?.getPosition()?.lineNumber ?? 1) },
     ...(hasNative('gitlens')
       ? ([
           'sep',
@@ -343,7 +344,7 @@ function MonacoView({ ws, group, gi, doc, tab }: { ws: Workspace; group: Group; 
           'sep',
         ] as MenuEntry[])
       : []),
-    { label: 'Command Palette…', icon: 'search', shortcut: 'Ctrl+Shift+P', onSelect: () => ws.actions.palette?.() },
+    { label: 'Command Palette…', icon: 'search', shortcut: 'Mod+Shift+P', onSelect: () => ws.actions.palette?.() },
   ];
 
   return (
@@ -957,7 +958,7 @@ function TabStrip({ ws, group, gi, onAddFile, onAi }: { ws: Workspace; group: Gr
 
   // every kind of tab: VS Code's pin, and a lock that nothing closes
   const flagItems = (t: Tab): MenuEntry[] => [
-    { label: t.pinned ? 'Unpin' : 'Pin', icon: 'pin', shortcut: 'Ctrl+K Shift+Enter', onSelect: () => ws.setPinned(gi, t.id, !t.pinned) },
+    { label: t.pinned ? 'Unpin' : 'Pin', icon: 'pin', shortcut: 'Mod+K Shift+Enter', onSelect: () => ws.setPinned(gi, t.id, !t.pinned) },
     t.locked ? { label: 'Unlock', icon: 'unlock', onSelect: () => ws.setLocked(gi, t.id, false) } : { label: 'Lock', icon: 'lock', title: 'Nothing closes it until it is unlocked', onSelect: () => ws.setLocked(gi, t.id, true) },
   ];
 
@@ -971,8 +972,8 @@ function TabStrip({ ws, group, gi, onAddFile, onAi }: { ws: Workspace; group: Gr
   // a console, a tool, a commit or a view has one place: alone in its group, it has nowhere to split off from
   const alone = (t: Tab) => !t.path && group.tabs.length === 1;
   const splitItems = (t: Tab): MenuEntry[] => [
-    { label: 'Split Right', icon: 'splitRight', shortcut: 'Ctrl+\\', disabled: alone(t), title: alone(t) ? 'The only tab of its group' : undefined, onSelect: () => ws.splitTab(gi, t.id, 'right') },
-    { label: 'Split Down', icon: 'splitDown', shortcut: 'Ctrl+K Ctrl+\\', disabled: alone(t), title: alone(t) ? 'The only tab of its group' : undefined, onSelect: () => ws.splitTab(gi, t.id, 'bottom') },
+    { label: 'Split Right', icon: 'splitRight', shortcut: 'Mod+\\', disabled: alone(t), title: alone(t) ? 'The only tab of its group' : undefined, onSelect: () => ws.splitTab(gi, t.id, 'right') },
+    { label: 'Split Down', icon: 'splitDown', shortcut: 'Mod+K Mod+\\', disabled: alone(t), title: alone(t) ? 'The only tab of its group' : undefined, onSelect: () => ws.splitTab(gi, t.id, 'bottom') },
   ];
 
   const paneItems = (t: Tab): MenuEntry[] => {
@@ -1118,13 +1119,13 @@ function TabStrip({ ws, group, gi, onAddFile, onAi }: { ws: Workspace; group: Gr
       <span className="spacer" />
       <div className="wb-tabs-tools">
         <Menu label="Open an agent in a new tab" icon="bot" items={agentMenu(ws, workspaceId, choices, 'tab')} />
-        <Button size="sm" variant="ghost" iconOnly icon="sparkle" aria-label="Edit with AI (Ctrl+I)" title="Edit with AI · Ctrl+I" disabled={!group.active} onClick={onAi} />
+        <Button size="sm" variant="ghost" iconOnly icon="sparkle" aria-label={`Edit with AI (${fmt('Mod+I')})`} title={`Edit with AI · ${fmt('Mod+I')}`} disabled={!group.active} onClick={onAi} />
         <Menu
           label="Split editor"
           icon="splitRight"
           items={[
-            { label: 'Split Right', icon: 'splitRight', shortcut: 'Ctrl+\\', disabled: !tab || alone(tab), onSelect: () => tab && ws.splitTab(gi, tab.id, 'right') },
-            { label: 'Split Down', icon: 'splitDown', shortcut: 'Ctrl+K Ctrl+\\', disabled: !tab || alone(tab), onSelect: () => tab && ws.splitTab(gi, tab.id, 'bottom') },
+            { label: 'Split Right', icon: 'splitRight', shortcut: 'Mod+\\', disabled: !tab || alone(tab), onSelect: () => tab && ws.splitTab(gi, tab.id, 'right') },
+            { label: 'Split Down', icon: 'splitDown', shortcut: 'Mod+K Mod+\\', disabled: !tab || alone(tab), onSelect: () => tab && ws.splitTab(gi, tab.id, 'bottom') },
           ]}
         />
       </div>
@@ -1453,25 +1454,25 @@ function GroupView({ ws, group, gi, onAddFile, aiOpen, setAiOpen }: { ws: Worksp
             <div>
               <dt>Go to file</dt>
               <dd>
-                <kbd>Ctrl</kbd> <kbd>P</kbd>
+                {caps('Mod+P')}
               </dd>
             </div>
             <div>
               <dt>Commands</dt>
               <dd>
-                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd>
+                {caps('Mod+Shift+P')}
               </dd>
             </div>
             <div>
               <dt>Search in files</dt>
               <dd>
-                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd>
+                {caps('Mod+Shift+F')}
               </dd>
             </div>
             <div>
               <dt>Terminal</dt>
               <dd>
-                <kbd>Ctrl</kbd> <kbd>`</kbd>
+                {caps('Ctrl+`')}
               </dd>
             </div>
           </dl>
@@ -1497,6 +1498,9 @@ function GroupView({ ws, group, gi, onAddFile, aiOpen, setAiOpen }: { ws: Worksp
 const pct = (v: number) => `${+(v * 100).toFixed(4)}%`;
 
 /** A group's place: the share it has, less the 1 px of the sash on its left or top. */
+/** A shortcut as keycaps, a space between them. */
+const caps = (keys: string) => keyCaps(keys).flatMap((k, i) => [i ? ' ' : '', <kbd key={i}>{k}</kbd>]);
+
 function cellStyle(c: GridBox): CSSProperties {
   const left = c.x > 1e-6;
   const top = c.y > 1e-6;
@@ -1529,8 +1533,8 @@ function useSplitDownChord(ws: Workspace, area: RefObject<HTMLDivElement | null>
         armed = 0;
         return;
       }
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      const mod = isMod(e);
+      if (mod && !e.shiftKey && !e.altKey && keyLetter(e) === 'k') {
         armed = Date.now();
         return;
       }

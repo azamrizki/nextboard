@@ -14,6 +14,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { api, openSessionSocket, type SocketState } from '../api';
+import { isMac } from '../lib/keys';
 import { useTheme } from '../lib/theme';
 import type { SessionStatusFrame } from '../lib/types';
 import { store } from '../store';
@@ -138,7 +139,6 @@ function onScreen(el: HTMLElement): boolean {
   return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
 }
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const PASTE_GAP_MS = 250;
 
 /**
@@ -291,7 +291,7 @@ export function useTerminal(sessionId: string, containerRef: RefObject<HTMLDivEl
           void navigator.clipboard?.writeText(term.getSelection()).catch(() => undefined);
           return false;
         }
-        if (IS_MAC || e.code !== 'KeyV' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
+        if (isMac() || e.code !== 'KeyV' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
         if (e.type === 'keydown') {
           ctrlV = true;
           return false;

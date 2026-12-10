@@ -8,6 +8,7 @@ import type { BoardController } from '../../board/controller';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../components/Toast';
+import { fmt } from '../../lib/keys';
 import { useNow } from '../../orch/hooks';
 import { orchStore } from '../../orch/store';
 import { diagramApi, jobApi } from '../api';
@@ -49,7 +50,7 @@ function DrawingCard({ run, ctl, viewCenter, reveal }: { run: DiagramRun; ctl: B
       .then((rec) => {
         if (!rec.diagram) throw new Error(rec.error || 'the CLI gave no diagram');
         landDiagram(ctl, rec.diagram, run.style, rec.id, viewCenter(), reveal, run.look);
-        toast.success(`${rec.diagram.title || 'Diagram'} added: ${rec.diagram.nodes.length} parts. Ctrl+Z removes it.`);
+        toast.success(`${rec.diagram.title || 'Diagram'} added: ${rec.diagram.nodes.length} parts. ${fmt('Mod+Z')} removes it.`);
         if (rec.warnings?.length) toast.info(rec.warnings[0]);
         diagramRuns.remove(run.diagramId);
       })

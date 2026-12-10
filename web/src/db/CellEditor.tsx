@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../components/Icon';
+import { fmt, mod } from '../lib/keys';
 import { checkValue, charCount, editText, inputModeOf, isTimeKind, keyFits, newUUID, nowText, parseDate, parseInput, boolOf, type ColumnSpec } from './cellType';
 import { pillTone } from './DataGrid';
 import type { FkOption, FkSource } from './fkLookup';
@@ -504,7 +505,7 @@ function BigText({ spec, value, onChange, onSave, onCancel }: { spec: ColumnSpec
             e.preventDefault();
             onCancel();
           }
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          if (e.key === 'Enter' && mod(e)) {
             e.preventDefault();
             onSave();
           }
@@ -523,7 +524,7 @@ function BigText({ spec, value, onChange, onSave, onCancel }: { spec: ColumnSpec
           </span>
         )}
         <span className="db-spacer" />
-        <span className="db-dim">Ctrl Enter</span>
+        <span className="db-dim">{fmt('Mod+Enter').replace(/\+/g, ' ')}</span>
         <button type="button" className="db-mini-btn" onClick={onCancel}>
           Cancel
         </button>

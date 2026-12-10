@@ -7,6 +7,7 @@ import { jumpToSession } from '../agents/jump';
 import { Button } from '../components/Button';
 import { Icon, type IconName } from '../components/Icon';
 import { toast } from '../components/Toast';
+import { fmt } from '../lib/keys';
 import { usePath } from '../lib/router';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { useProject, useSettings } from '../store';
@@ -122,7 +123,7 @@ function DesktopBody({ v, scope, typing, setTyping }: BodyProps) {
         <ScopeChip v={v} scope={scope} />
         <span className="spacer" />
         <Button size="sm" variant="ghost" iconOnly icon="keyboard" aria-label="Type a message" title="Type a message" aria-pressed={typing} onClick={() => setTyping(!typing)} />
-        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="End the assistant" title="End · Ctrl+Space" onClick={() => void assistant.stop()} />
+        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="End the assistant" title={`End · ${fmt('Ctrl+Space')}`} onClick={() => void assistant.stop()} />
       </header>
       {v.nextcode && <NextCodeBar v={v} />}
       <Transcript v={v} />
