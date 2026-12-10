@@ -8,6 +8,9 @@ import { request as pwRequest, type Page } from '@playwright/test';
 import { buildLabel } from '../src/lib/build';
 import { expect, test } from './hub';
 
+// built two days ago: About this hub says how long ago (a fixed date grows past the month it counts)
+const BUILT = new Date(Date.now() - 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
+
 // Which build runs, and updating it from About this hub (docs/API.md Hub update). The shared hub
 // of the tests is a dev build, which asks GitHub nothing. A second hub, stamped as release
 // v0.9.0, runs as a stand-in for the installed service: a fake GitHub on loopback publishes
@@ -150,7 +153,7 @@ test('a release hub run by its service updates itself from About this hub', asyn
   try {
     execFileSync(
       'nice',
-      ['-n', '19', 'go', 'build', '-buildvcs=false', '-ldflags', `-X ${v}.Version=0.9.0 -X ${v}.Commit=abc1234 -X ${v}.Date=2026-11-01T10:00:00Z -X ${v}.Repo=example-owner/nextboard`, '-o', bin, './cmd/nextboard'],
+      ['-n', '19', 'go', 'build', '-buildvcs=false', '-ldflags', `-X ${v}.Version=0.9.0 -X ${v}.Commit=abc1234 -X ${v}.Date=${BUILT} -X ${v}.Repo=example-owner/nextboard`, '-o', bin, './cmd/nextboard'],
       { cwd: REPO_ROOT, env: { ...process.env, CGO_ENABLED: '0', GOTMPDIR: join(work, 'gotmp') }, stdio: 'pipe' },
     );
   } catch (err) {
@@ -180,7 +183,7 @@ test('a release hub run by its service updates itself from About this hub', asyn
     const api = await pwRequest.newContext({ baseURL: base, extraHTTPHeaders: headers });
     await expect.poll(() => api.get('/api/health').then((r) => r.ok(), () => false), { timeout: 20_000 }).toBe(true);
     const health = await (await api.get('/api/health')).json();
-    expect(health).toMatchObject({ version: '0.9.0', commit: 'abc1234', builtAt: '2026-11-01T10:00:00Z', channel: 'stable' });
+    expect(health).toMatchObject({ version: '0.9.0', commit: 'abc1234', builtAt: BUILT, channel: 'stable' });
     const link = execFileSync(bin, ['setup-link', '--data-dir', data], { env }).toString();
     const code = /code=([^\s&]+)/.exec(link)![1];
     expect((await api.post('/api/setup', { data: { code, password: 'rahasia123', hubName: 'releasebox' } })).ok()).toBe(true);
@@ -269,7 +272,7 @@ test('a release hub run by its service updates itself from About this hub', asyn
     await expect(row('Version')).toContainText('0.9.0');
     await expect(row('Version').locator('.badge')).toHaveText('stable');
     await expect(row('Commit').getByRole('link', { name: 'abc1234' })).toHaveAttribute('href', 'https://github.com/example-owner/nextboard/commit/abc1234');
-    await expect(row('Built')).toContainText(/2026/);
+    await expect(row('Built')).toContainText(BUILT.slice(0, 4));
     await expect(row('Built')).toContainText(/ago/);
     await expect(row('Update').getByRole('link', { name: 'v0.9.1 available' })).toHaveAttribute('href', `${gh.base}/example-owner/nextboard/releases/tag/v0.9.1`);
     await expect(row('Update')).toContainText('nextboard update');
