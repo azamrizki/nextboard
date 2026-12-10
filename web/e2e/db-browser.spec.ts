@@ -466,6 +466,26 @@ test('the grid as DBeaver’s: a column menu, rows picked and set at once, undo,
   await expect(review).toBeHidden();
   await expect(foot).toContainText('of 4');
   expect(psql(db, "SELECT string_agg(concat_ws(' ', id, name, coalesce(level::text, 'NULL'), state), ', ' ORDER BY id) FROM tags")).toBe('1 a 1 shipped, 2 b 2 shipped, 4 x 7 shipped, 5 y 8 paid');
+
+  // other rows (an order, a filter, a page) wait for changes not saved: saved or discarded first
+  await cell(1, 'name').dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Enter');
+  await expect(foot).toContainText('1 change');
+  const nameHead = grid.locator('.db-grid-th-btn').nth(cols.indexOf('name'));
+  await nameHead.click();
+  const leave = page.getByRole('dialog', { name: 'Changes not saved' });
+  await expect(leave).toContainText('1 change on these rows is not saved');
+  await shot(page, 'leave');
+  await leave.getByRole('button', { name: 'Cancel' }).click();
+  await expect(foot).toContainText('1 change');
+  await expect(grid.locator('.db-grid-th').first()).toHaveAttribute('aria-sort', 'ascending');
+  await nameHead.click();
+  await leave.getByRole('button', { name: 'Discard' }).click();
+  await expect(grid.locator('.db-grid-th').nth(cols.indexOf('name'))).toHaveAttribute('aria-sort', 'ascending');
+  await expect(foot).not.toContainText('change');
+  await expect(cell(1, 'name')).toHaveText('a');
 });
 
 test('the SQL editor: results, a chart, and a DELETE without WHERE rolled back', async ({ page, hub }, info) => {

@@ -79,12 +79,46 @@ export const shortType = (t: string) => t.replace(/^(enum|set)\s*\(.*\)$/i, '$1'
 
 /** "bigint · PK", "bigint → users", "varchar(255) · null": a column under its name. */
 /** The edits not saved yet: a page's rows edited and deleted, rows added. */
-interface Work {
+export interface Work {
   edits: Map<number, Record<string, unknown>>;
   deleted: Set<number>;
   added: Record<string, unknown>[];
 }
 const NO_WORK: Work = { edits: new Map(), deleted: new Set(), added: [] };
+
+/**
+ * Edits not saved belong to rows of the page they were made on, by their place in it. When the
+ * page is loaded again (the table changed elsewhere) they move to the same rows by primary key; a
+ * row no longer there takes its edits with it (lost). Null when nothing moves.
+ */
+export function followRows(w: Work, old: RowsPage, next: RowsPage, pk: string[]): { work: Work; lost: number } | null {
+  if (!pk.length || (!w.edits.size && !w.deleted.size)) return null;
+  const keyAt = (pg: RowsPage) => {
+    const is = pk.map((k) => pg.columns.findIndex((c) => c.name === k));
+    return (r: number) => JSON.stringify(is.map((i) => (i >= 0 ? pg.rows[r]?.[i] : null)));
+  };
+  const oldKey = keyAt(old);
+  const newKey = keyAt(next);
+  const place = new Map(next.rows.map((_, r) => [newKey(r), r]));
+  let lost = 0;
+  let moved = false;
+  const edits = new Map<number, Record<string, unknown>>();
+  w.edits.forEach((set, r) => {
+    const to = place.get(oldKey(r));
+    if (to === undefined) lost++;
+    else edits.set(to, set);
+    moved ||= to !== r;
+  });
+  const deleted = new Set<number>();
+  w.deleted.forEach((r) => {
+    const to = place.get(oldKey(r));
+    if (to === undefined) {
+      if (!w.edits.has(r)) lost++;
+    } else deleted.add(to);
+    moved ||= to !== r;
+  });
+  return moved ? { work: { ...w, edits, deleted }, lost } : null;
+}
 
 function subOf(col: Column | undefined, fk: ForeignKey | undefined, fallback?: string): string {
   if (!col) return fallback ?? '';
@@ -143,18 +177,42 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
 
   const request = useCallback((): RowsRequest => ({ ...(database ? { database } : {}), schema, table, filters, where, sort, offset, limit }), [database, schema, table, filters, where, sort, offset, limit]);
 
+  // the latest load wins: an earlier one answering late does not bring its page back
+  const loads = useRef(0);
+  const pageRef = useRef<RowsPage | null>(null);
+  const pkRef = useRef<string[]>([]);
+
   const load = useCallback(async () => {
+    const n = ++loads.current;
     setLoading(true);
     setError('');
     try {
       const p = await run(() => dbApi.rows(conn.id, request()));
-      if (p) setPage(p);
+      if (!p || n !== loads.current) return;
+      follow(pageRef.current, p);
+      pageRef.current = p;
+      setPage(p);
     } catch (e) {
-      setError(errorMessage(e));
+      if (n === loads.current) setError(errorMessage(e));
     } finally {
-      setLoading(false);
+      if (n === loads.current) setLoading(false);
     }
+    // follow reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.id, request, run]);
+
+  // a page loaded meanwhile (the table changed elsewhere): the edits follow their rows by key
+  const follow = (old: RowsPage | null, next: RowsPage) => {
+    if (!old || old === next) return;
+    const r = followRows(workRef.current, old, next, pkRef.current);
+    if (!r) return;
+    // the steps back held the old places
+    undos.current = [];
+    redos.current = [];
+    workRef.current = r.work;
+    setWork(r.work);
+    if (r.lost) toast.error(`${r.lost} edited row${r.lost === 1 ? ' is' : 's are'} no longer on this page: ${r.lost === 1 ? 'its changes were' : 'their changes were'} dropped`);
+  };
 
   useEffect(() => {
     void load();
@@ -166,6 +224,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   useEffect(() => setRowSel([]), [page]);
 
   const pk = info?.primaryKey ?? [];
+  pkRef.current = pk;
   const fks = useMemo(() => info?.foreignKeys ?? [], [info]);
   const fkSources = useFkSources(conn.id, database, schema, fks);
   // each column's editor and checks, by name (a table's own columns, else the result's type)
@@ -266,6 +325,15 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   };
   const discard = () => change(() => NO_WORK);
 
+  // Another filter, order, page or a refresh brings other rows: changes not saved would land on
+  // them, so they are saved or discarded first (DBeaver asks the same)
+  const [leave, setLeave] = useState<{ go: () => void; busy?: boolean } | null>(null);
+  const go = (f: () => void) => {
+    const w = workRef.current;
+    if (w.edits.size || w.deleted.size || w.added.length) setLeave({ go: f });
+    else f();
+  };
+
   const showSQL = async () => {
     try {
       const r = await dbApi.apply(conn.id, { database, schema, table, changes: changes(), preview: true });
@@ -280,17 +348,19 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     async (reviewed = false) => {
       if (invalid.length) {
         toast.error(`${invalid.length} value${invalid.length === 1 ? '' : 's'} to fix first: ${invalid[0]}`);
-        return;
+        return false;
       }
       try {
         const r = await run((a) => dbApi.apply(conn.id, { database, schema, table, changes: changes(), confirmed: reviewed || a.confirmed }));
-        if (!r) return;
+        if (!r) return false;
         toast.success(`${r.sql.length} change${r.sql.length === 1 ? '' : 's'} saved`);
         reset();
         setReview(null);
         void load();
+        return true;
       } catch (e) {
         toast.error(errorMessage(e));
+        return false;
       }
     },
     // the changes are read when it runs
@@ -387,21 +457,29 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
 
   const addRows = (rows: Record<string, unknown>[]) => change((w) => ({ ...w, added: [...w.added, ...rows] }));
 
-  const toggleSort = (col: string, dir?: 'asc' | 'desc' | null) => {
-    const s = sort.find((x) => x.column === col);
-    setOffset(0);
-    if (dir === null) setSort([]);
-    else if (dir) setSort([{ column: col, ...(dir === 'desc' ? { desc: true } : {}) }]);
-    else if (!s) setSort([{ column: col }]);
-    else if (!s.desc) setSort([{ column: col, desc: true }]);
-    else setSort([]);
-  };
+  const toggleSort = (col: string, dir?: 'asc' | 'desc' | null) =>
+    go(() => {
+      const s = sort.find((x) => x.column === col);
+      setOffset(0);
+      if (dir === null) setSort([]);
+      else if (dir) setSort([{ column: col, ...(dir === 'desc' ? { desc: true } : {}) }]);
+      else if (!s) setSort([{ column: col }]);
+      else if (!s.desc) setSort([{ column: col, desc: true }]);
+      else setSort([]);
+    });
+  const addFilter = (f: Filter) =>
+    go(() => {
+      setFilters([...filters, f]);
+      setOffset(0);
+    });
+  const setPageAt = (o: number) => go(() => setOffset(o));
 
   // the column menus' filters; a pick of distinct values is a list (IN), NULL with others a WHERE
-  const setColFilters = (col: string, keep: (f: Filter) => boolean, add: Filter[]) => {
-    setFilters([...filters.filter((f) => f.column !== col || keep(f)), ...add]);
-    setOffset(0);
-  };
+  const setColFilters = (col: string, keep: (f: Filter) => boolean, add: Filter[]) =>
+    go(() => {
+      setFilters([...filters.filter((f) => f.column !== col || keep(f)), ...add]);
+      setOffset(0);
+    });
   const chosenOf = (col: string): (string | null)[] => [...filters.filter((f) => f.column === col && f.op === 'in').flatMap((f) => f.values ?? []), ...(filters.some((f) => f.column === col && f.op === 'null') ? [null] : [])];
   const applyDistinct = (col: string, values: (string | null)[]) => {
     const texts = values.filter((v): v is string => v !== null);
@@ -411,13 +489,16 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     if (!nul) return setColFilters(col, other, [{ column: col, op: 'in', values: texts }]);
     const q = quoteIdent(conn.driver, col);
     const cond = `(${q} IN (${texts.map((t) => sqlLiteral(conn.driver, specs.get(col), t)).join(', ')}) OR ${q} IS NULL)`;
-    setColFilters(col, other, []);
-    setWhere(where ? `(${where}) AND ${cond}` : cond);
-    setWhereOpen(true);
+    go(() => {
+      setFilters(filters.filter((f) => f.column !== col || other(f)));
+      setWhere(where ? `(${where}) AND ${cond}` : cond);
+      setWhereOpen(true);
+      setOffset(0);
+    });
   };
   const gridFilters: GridFilters = {
     has: (col) => filters.some((f) => f.column === col),
-    add: (f) => (setFilters([...filters, f]), setOffset(0)),
+    add: addFilter,
     clear: (col) => setColFilters(col, () => false, []),
     distinct: (col, close) => (
       <DistinctPicker
@@ -497,12 +578,14 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     setAskNote('');
     try {
       const r = await dbApi.aiFilters(conn.id, { database, schema, table, text: ask });
-      setFilters(r.filters ?? []);
-      setSort(r.sort ?? []);
-      setWhere(r.where ?? '');
-      setWhereOpen(!!r.where);
-      setOffset(0);
-      setAskNote(r.note ?? '');
+      go(() => {
+        setFilters(r.filters ?? []);
+        setSort(r.sort ?? []);
+        setWhere(r.where ?? '');
+        setWhereOpen(!!r.where);
+        setOffset(0);
+        setAskNote(r.note ?? '');
+      });
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -578,7 +661,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
           </span>
         )}
         <span className="db-spacer" />
-        <Button size="sm" icon="refresh" onClick={() => void load()} loading={loading} aria-label="Refresh" title="Refresh">
+        <Button size="sm" icon="refresh" onClick={() => go(() => void load())} loading={loading} aria-label="Refresh" title="Refresh">
           {compact ? '' : 'Refresh'}
         </Button>
         <div className="db-menu-wrap">
@@ -623,12 +706,12 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
               <span key={i} className="db-fchip">
                 {f.column} <span className="db-op">{opLabel(f.op)}</span>
                 {f.values?.length ? <span className="db-val">{f.values.join(', ')}</span> : f.value !== undefined && f.value !== '' ? <span className="db-val">{f.value}</span> : null}
-                <button type="button" aria-label={`Remove the filter on ${f.column}`} onClick={() => (setFilters(filters.filter((_, j) => j !== i)), setOffset(0))}>
+                <button type="button" aria-label={`Remove the filter on ${f.column}`} onClick={() => go(() => (setFilters(filters.filter((_, j) => j !== i)), setOffset(0)))}>
                   <Icon name="close" />
                 </button>
               </span>
             ))}
-            <FilterAdder columns={info?.columns.map((c) => c.name) ?? []} onAdd={(f) => (setFilters([...filters, f]), setOffset(0))} />
+            <FilterAdder columns={info?.columns.map((c) => c.name) ?? []} onAdd={addFilter} />
             {!compact && (
               <button type="button" className={`db-where-toggle ${whereOpen || where ? 'is-on' : ''}`} onClick={() => setWhereOpen(!whereOpen)}>
                 WHERE …
@@ -648,8 +731,8 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
               className="db-where"
               onSubmit={(e) => {
                 e.preventDefault();
-                setWhere(((new FormData(e.currentTarget).get('where') as string) ?? '').trim());
-                setOffset(0);
+                const w = ((new FormData(e.currentTarget).get('where') as string) ?? '').trim();
+                go(() => (setWhere(w), setOffset(0)));
               }}
             >
               <span className="db-where-k">WHERE</span>
@@ -658,7 +741,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                 Apply
               </Button>
               {where && (
-                <Button size="sm" variant="ghost" onClick={() => (setWhere(''), setWhereOpen(false))}>
+                <Button size="sm" variant="ghost" onClick={() => go(() => (setWhere(''), setWhereOpen(false), setOffset(0)))}>
                   Clear
                 </Button>
               )}
@@ -823,8 +906,8 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
             )}
             <span className="db-spacer" />
             <span className="db-foot-range tabular">{page ? `${page.rows.length ? offset + 1 : 0}–${shownTo}${total >= 0 ? ` of ${total.toLocaleString()}` : ''}` : ''}</span>
-            <Button size="sm" variant="ghost" iconOnly icon="chevronLeft" aria-label="Previous page" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))} />
-            <Button size="sm" variant="ghost" iconOnly icon="chevronRight" aria-label="Next page" disabled={!page || page.rows.length < limit || (total >= 0 && shownTo >= total)} onClick={() => setOffset(offset + limit)} />
+            <Button size="sm" variant="ghost" iconOnly icon="chevronLeft" aria-label="Previous page" disabled={offset === 0} onClick={() => setPageAt(Math.max(0, offset - limit))} />
+            <Button size="sm" variant="ghost" iconOnly icon="chevronRight" aria-label="Next page" disabled={!page || page.rows.length < limit || (total >= 0 && shownTo >= total)} onClick={() => setPageAt(offset + limit)} />
             {page && !compact && <span className="db-foot-ms tabular">{page.ms} ms</span>}
           </div>
         </>
@@ -839,6 +922,51 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
           footer={<><Button variant="ghost" onClick={() => setReview(null)}>Close</Button><Button variant="primary" icon="check" disabled={invalid.length > 0} onClick={() => void commit(true)}>Save</Button></>}>
           <p className="db-dlg-note">In one transaction; an UPDATE or DELETE that would touch other than one row rolls all of it back.</p>
           <pre className="db-sql-preview">{review.join(';\n') + ';'}</pre>
+        </Modal>
+      )}
+      {leave && (
+        <Modal
+          title="Changes not saved"
+          icon="alertCircle"
+          size="sm"
+          onClose={() => setLeave(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setLeave(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger-ghost"
+                icon="trash"
+                onClick={() => {
+                  discard();
+                  setLeave(null);
+                  leave.go();
+                }}
+              >
+                Discard
+              </Button>
+              <Button
+                variant="primary"
+                icon="check"
+                loading={leave.busy}
+                disabled={invalid.length > 0}
+                title={invalid.length ? 'Fix the red values first' : undefined}
+                onClick={async () => {
+                  setLeave({ ...leave, busy: true });
+                  const ok = await commit();
+                  setLeave(null);
+                  if (ok) leave.go();
+                }}
+              >
+                Save
+              </Button>
+            </>
+          }
+        >
+          <p className="db-dlg-note">
+            {pending} change{pending === 1 ? '' : 's'} on these rows {pending === 1 ? 'is' : 'are'} not saved. Other rows come in their place: save {pending === 1 ? 'it' : 'them'} first, or discard {pending === 1 ? 'it' : 'them'}.
+          </p>
         </Modal>
       )}
       {confirmDialog}
