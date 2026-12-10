@@ -1,11 +1,11 @@
 // Settings › Previews & studios (docs/API-studio.md §12): automatic localhost previews,
 // the preview port range (read when the hub starts), the CLI for hidden runs (documents,
-// diagrams, scans) and AI commit subjects.
+// diagrams, scans), AI commit subjects and what a commit does to the review.
 
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../api';
 import { patchSettings, useEffectiveSettings } from '../agents/settings';
-import { SegmentedControl } from '../components/form';
+import { RadioCards, SegmentedControl } from '../components/form';
 import { SettingRow, SwitchRow } from '../components/Switch';
 import { toast } from '../components/Toast';
 import { Button } from '../components/Button';
@@ -82,7 +82,50 @@ export function StudiosPane() {
           onChange={(v) => void save({ git: { commitWithRunner: v } }, 'the Git setting')}
         />
       </section>
+      <ReviewCard keepOnCommit={s.review?.keepOnCommit ?? 'all'} keptNotice={s.review?.keptNotice !== false} />
     </div>
+  );
+}
+
+/** What a commit does to the review of what agents changed. */
+function ReviewCard({ keepOnCommit, keptNotice }: { keepOnCommit: 'off' | 'hub' | 'all'; keptNotice: boolean }) {
+  const on = keepOnCommit !== 'off';
+  return (
+    <section className="card settings-card" aria-labelledby="st-review">
+      <h3 id="st-review" className="section-title">
+        Review (all devices)
+      </h3>
+      <p className="setting-hint">What agents change waits in the Code view’s Review panel until you keep or undo it.</p>
+      <SwitchRow
+        title="Keep reviewed files when they are committed"
+        hint="A file whose committed content is the same as what you are reviewing is kept. If only part of it is committed, that part is kept and the rest stays for review."
+        checked={on}
+        onChange={(v) => void save({ review: { keepOnCommit: v ? 'all' : 'off' } }, 'the review setting')}
+      />
+      {on && (
+        <RadioCards<'hub' | 'all'>
+          value={keepOnCommit === 'hub' ? 'hub' : 'all'}
+          onChange={(v) => void save({ review: { keepOnCommit: v } }, 'the review setting')}
+          label="Which commits keep files"
+          columns={1}
+          options={[
+            { value: 'hub', title: 'Commits made in NextBoard', description: 'The Git panel and Commit in the Code view.' },
+            {
+              value: 'all',
+              title: 'Also commits made in a terminal or by agents',
+              description: 'NextBoard notices when a repository’s HEAD moves to a new commit (within a few seconds while you look at the project). Checkouts, resets and rebases never keep anything.',
+            },
+          ]}
+        />
+      )}
+      <SwitchRow
+        title="Tell me what was kept"
+        hint="A notice after each commit that kept files, with the commit and the files."
+        checked={keptNotice}
+        disabled={!on}
+        onChange={(v) => void save({ review: { keptNotice: v } }, 'the review setting')}
+      />
+    </section>
   );
 }
 

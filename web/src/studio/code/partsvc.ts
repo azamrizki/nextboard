@@ -10,6 +10,7 @@ import { toast } from '../../components/Toast';
 import { prefs } from '../../lib/format';
 import { mountOfPart, projectParts } from '../../lib/parts';
 import type { Project, ProjectPart } from '../../lib/types';
+import { store } from '../../store';
 import { filesApi, gitApi, laravelApi, reviewApi, type FileListing, type LaravelIndex } from '../api';
 import { studioStore } from '../store';
 import type { GitStatus, GitTarget, ProjectTask, ReviewSummary, StudioEvent } from '../types';
@@ -17,6 +18,7 @@ import { bindParts, docStore, type DocPart, type Holder } from './docs';
 import { LspHub } from './lsp';
 import type { monaco } from './monaco';
 import { authorityOf, cleanAbs, fileKey, joinKey, keyOfUri, keyUnder, parentKey, splitKey, under, type FileKey } from './paths';
+import { keptNotice } from './reviewKept';
 
 /** A part no card mounts stops its language servers after this long. */
 const LSP_IDLE_MS = 5 * 60_000;
@@ -149,6 +151,13 @@ export class PartService implements DocPart {
     };
     studioStore.onReviewOverlap.add(overlap);
     this.offs.push(() => studioStore.onReviewOverlap.delete(overlap));
+    const kept = (e: Extract<StudioEvent, { type: 'reviewKept' }>) => {
+      if (e.projectId !== this.ref || store.getState().settings?.review?.keptNotice === false) return;
+      const n = keptNotice(e.commit, e.files ?? [], e.partial ?? []);
+      toast.notify('success', n.title, n.text);
+    };
+    studioStore.onReviewKept.add(kept);
+    this.offs.push(() => studioStore.onReviewKept.delete(kept));
     let gitRepo = this.gitTarget.repo;
     this.offs.push(
       studioStore.subscribe(() => {

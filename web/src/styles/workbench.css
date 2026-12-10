@@ -2644,6 +2644,59 @@
 .wb-rv-current {
   border-left: 3px solid var(--c-primary-300);
 }
+.wb-rv-left {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c-warning) 16%, transparent);
+  color: var(--c-warning);
+  font-size: 11px;
+}
+.wb-rv-kept {
+  margin: 6px 6px 0;
+  border: 1px dashed var(--wb-line);
+  border-radius: var(--r-md);
+}
+.wb-rv-kept-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  color: var(--c-success);
+}
+.wb-rv-kept-file {
+  opacity: 0.75;
+}
+.wb-rv-kept-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c-success) 14%, transparent);
+  color: var(--c-success);
+  font-size: 11px;
+}
+.wb-rv-kept-badge svg {
+  width: 11px;
+  height: 11px;
+}
+.wb-rv-view-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--c-success) 10%, transparent);
+  color: var(--text-2);
+}
+.wb-rv-view-note svg {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  color: var(--c-success);
+}
 .wb-lh-row {
   cursor: pointer;
   height: 26px;

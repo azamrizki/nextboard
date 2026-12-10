@@ -96,6 +96,7 @@ class StudioStore {
   readonly onReset = new Set<Fn<Extract<StudioEvent, { type: 'usageReset' }>>>();
   readonly onSuggested = new Set<Fn<Extract<StudioEvent, { type: 'previewSuggested' }>>>();
   readonly onReviewOverlap = new Set<Fn<Extract<StudioEvent, { type: 'reviewOverlap' }>>>();
+  readonly onReviewKept = new Set<Fn<Extract<StudioEvent, { type: 'reviewKept' }>>>();
 
   get = () => this.state;
   subscribe = (fn: () => void) => {
@@ -149,6 +150,9 @@ class StudioStore {
         break;
       case 'reviewOverlap':
         this.onReviewOverlap.forEach((fn) => fn(e));
+        break;
+      case 'reviewKept':
+        this.onReviewKept.forEach((fn) => fn(e));
         break;
       case 'github':
         this.set({ github: { ...this.state.github, [e.projectId]: e.github } });

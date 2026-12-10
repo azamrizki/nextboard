@@ -42,3 +42,17 @@ func TestOldGitKey(t *testing.T) {
 		t.Fatalf("patch %+v %v", v.Git, err)
 	}
 }
+
+func TestReviewKeys(t *testing.T) {
+	s := open(t, t.TempDir())
+	if got := s.Get().Review; got.KeepOnCommit != "all" || !got.KeptNotice {
+		t.Fatalf("defaults %+v", got)
+	}
+	if _, err := s.Patch([]byte(`{"review":{"keepOnCommit":"some"}}`)); code(err) != "bad_setting" {
+		t.Fatalf("bad value: %v", err)
+	}
+	v, err := s.Patch([]byte(`{"review":{"keepOnCommit":"hub","keptNotice":false}}`))
+	if err != nil || v.Review.KeepOnCommit != "hub" || v.Review.KeptNotice {
+		t.Fatalf("patch %+v %v", v.Review, err)
+	}
+}

@@ -499,6 +499,10 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request, p *prin
 		gitErr(w, err)
 		return
 	}
+	if rp.Part != "" {
+		// what the commit holds is kept in review
+		go s.review.Committed(rp.ProjectID+"~"+rp.Part, rp.Sub, res.Commit.Hash)
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 

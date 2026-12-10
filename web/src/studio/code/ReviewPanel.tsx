@@ -11,6 +11,7 @@ import { reviewApi } from '../api';
 import type { ReviewAgent } from '../types';
 import { FileIcon } from './Explorer';
 import type { PartService } from './partsvc';
+import { keptGroups, leftLabel, partialOf, shortCommit } from './reviewKept';
 import { useWs } from './useWs';
 import type { Workspace } from './workspace';
 
@@ -86,6 +87,21 @@ function closeReviews(ws: Workspace, part: PartService, session: string) {
 function PartReview({ ws, part, titled, busy, onUndo, onKeep }: { ws: Workspace; part: PartService; titled: boolean; busy: string; onUndo: (a: ReviewAgent) => void; onKeep: (a: ReviewAgent) => void }) {
   const s = part.review;
   const count = s?.agents.reduce((n, a) => n + a.files.length, 0) ?? 0;
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [undoing, setUndoing] = useState('');
+  const groups = keptGroups(s?.kept).filter((g) => !hidden.includes(g.commit));
+  const unkeep = async (commit: string, n: number) => {
+    setUndoing(commit);
+    try {
+      await reviewApi.unkeep(part.ref, { commit });
+      toast.success(n === 1 ? 'The file is back in review.' : `The ${n} files are back in review.`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setUndoing('');
+      void part.refreshReview();
+    }
+  };
   return (
     <>
       {titled && (
@@ -123,6 +139,7 @@ function PartReview({ ws, part, titled, busy, onUndo, onKeep }: { ws: Workspace;
             const { dir, name } = splitPath(f.path);
             const also = f.also?.length ? ` Also changed by ${f.also.join(', ')}.` : '';
             const guess = f.unsure ? ' Several agents were at work: this may be another one’s.' : '';
+            const pk = partialOf(s.kept, a.sessionId, f.path);
             return (
               <button
                 key={f.path}
@@ -137,6 +154,11 @@ function PartReview({ ws, part, titled, busy, onUndo, onKeep }: { ws: Workspace;
                 {dir && <span className="wb-result-dir truncate">{dir}</span>}
                 {!!f.also?.length && <Icon name="alert" className="wb-rv-warn" aria-label={`Also changed by ${f.also.join(', ')}`} />}
                 {f.unsure && <span className="wb-rv-guess" aria-hidden="true">?</span>}
+                {pk && (
+                  <span className="wb-rv-left" title={`Partly committed in ${shortCommit(pk.commit)}: what was committed is kept, the rest is still for review.`}>
+                    {leftLabel(pk) || 'partly committed'}
+                  </span>
+                )}
                 {f.binary ? (
                   <span className="wb-cv-count text-3">bin</span>
                 ) : (
@@ -146,6 +168,34 @@ function PartReview({ ws, part, titled, busy, onUndo, onKeep }: { ws: Workspace;
                 )}
                 <span className="wb-row-mark">{STATUS_LETTER[f.status] ?? '•'}</span>
               </button>
+            );
+          })}
+        </section>
+      ))}
+      {groups.map((g) => (
+        <section key={g.commit} className="wb-rv-kept" aria-label={`Kept by commit ${shortCommit(g.commit)}`}>
+          <div className="wb-section-title wb-rv-head">
+            <Icon name="check" className="wb-rv-kept-icon" />
+            <span className="truncate">Kept by commit</span>
+            <span className="wb-result-count mono">{shortCommit(g.commit)}</span>
+            <Button size="sm" variant="ghost" disabled={!!undoing} loading={undoing === g.commit} title="Put these files back in review, from what the agent found" onClick={() => void unkeep(g.commit, g.files.length)}>
+              Undo keep
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setHidden((h) => [...h, g.commit])}>
+              Hide
+            </Button>
+          </div>
+          {g.files.map((f) => {
+            const { dir, name } = splitPath(f.path);
+            return (
+              <div key={`${f.sessionId}:${f.path}`} className="wb-row wb-rv-kept-file" title={`${f.path} · changed by ${f.name}, kept when it was committed in ${shortCommit(f.commit)}`}>
+                <FileIcon name={name} />
+                <span className="wb-row-name truncate">{name}</span>
+                {dir && <span className="wb-result-dir truncate">{dir}</span>}
+                <span className="wb-rv-kept-badge">
+                  <Icon name="check" /> Kept · committed in <span className="mono">{shortCommit(f.commit)}</span>
+                </span>
+              </div>
             );
           })}
         </section>

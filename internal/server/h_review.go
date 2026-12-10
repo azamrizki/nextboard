@@ -44,6 +44,9 @@ func (s *Server) setupReview() {
 		Roots:   func(pid string) []review.Root { return s.reviewRootsOf(rs, pid) },
 		Publish: s.events.Publish,
 		Paused:  s.projectArchived,
+		KeepOnCommit: func() string {
+			return s.settings.View().Review.KeepOnCommit
+		},
 	})
 	onChange := s.sessions.OnChange
 	s.sessions.OnChange = func(in session.Info) {
@@ -213,6 +216,7 @@ func (s *Server) routesReview(authed func(string, handler)) {
 	authed("GET /api/projects/{id}/review/file", s.handleReviewFile)
 	authed("POST /api/projects/{id}/review/accept", s.handleReviewAccept)
 	authed("POST /api/projects/{id}/review/reject", s.handleReviewReject)
+	authed("POST /api/projects/{id}/review/unkeep", s.handleReviewUnkeep)
 	authed("GET /api/projects/{id}/history", s.handleLocalHistory)
 	authed("GET /api/projects/{id}/history/version", s.handleLocalVersion)
 }
@@ -296,6 +300,27 @@ func (s *Server) handleReviewReject(w http.ResponseWriter, r *http.Request, p *p
 		return
 	}
 	if err := s.review.Reject(id, req.Session, req.Path, req.Text); err != nil {
+		reviewErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okBody)
+}
+
+// handleReviewUnkeep puts back what a commit kept: the changes are pending again.
+func (s *Server) handleReviewUnkeep(w http.ResponseWriter, r *http.Request, p *principal) {
+	id, ok := s.reviewProject(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Commit  string `json:"commit"`
+		Session string `json:"session"`
+		Path    string `json:"path"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.review.Unkeep(id, req.Commit, req.Session, req.Path); err != nil {
 		reviewErr(w, err)
 		return
 	}

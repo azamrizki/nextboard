@@ -102,6 +102,7 @@ type Mirror struct {
 	nested []string
 	index  map[string]mirrorEntry
 	loaded bool
+	heads  map[string]mirrorHead
 }
 
 type mirrorEntry struct {
@@ -184,7 +185,7 @@ func (m *Mirror) listScript() string {
 		}
 		find += ` \) -prune -o -type f -print0`
 		b.WriteString(`printf 'R %s\n' ` + machine.Quote(rel) + `; ` +
-			`( cd -- ` + machine.Quote(dir) + ` || exit 5; ` +
+			`( cd -- ` + machine.Quote(dir) + ` || exit 5; ` + headScript +
 			`if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git ls-files -z -c -o --exclude-standard; else ` + find + `; fi | ` +
 			`$n xargs -0 -r stat -c '%Y %s %a %F|%n' 2>/dev/null ); `)
 	}
@@ -280,6 +281,7 @@ func (m *Mirror) Pull(ctx context.Context) error {
 	if len(files) > MaxPaths {
 		return errMirrorTooBig
 	}
+	heads := parseMirrorHeads(string(res.Stdout))
 	var todo []string
 	var total int64
 	for rel, e := range files {
@@ -334,8 +336,11 @@ func (m *Mirror) Pull(ctx context.Context) error {
 		start = end
 	}
 	if gone && len(todo) == 0 {
-		return m.save()
+		if err := m.save(); err != nil {
+			return err
+		}
 	}
+	m.heads = heads
 	return nil
 }
 

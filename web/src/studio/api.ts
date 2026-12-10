@@ -141,6 +141,7 @@ export const reviewApi = {
   file: (pid: string, session: string, path: string) => get<ReviewFile>(rv(pid, `/review/file?session=${enc(session)}&path=${enc(path)}`)),
   accept: (pid: string, body: { session: string; path?: string; base?: string }) => post<Ok>(rv(pid, '/review/accept'), body),
   reject: (pid: string, body: { session: string; path?: string; text?: string }) => post<Ok>(rv(pid, '/review/reject'), body),
+  unkeep: (pid: string, body: { commit: string; session?: string; path?: string }) => post<Ok>(rv(pid, '/review/unkeep'), body),
   history: (pid: string, path: string) => get<{ items: LocalVersion[] | null }>(rv(pid, `/history?path=${enc(path)}`)).then(list),
   version: (pid: string, path: string, commit: string) => get<{ content: string; binary: boolean }>(rv(pid, `/history/version?path=${enc(path)}&commit=${enc(commit)}`)),
 };

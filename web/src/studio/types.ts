@@ -240,6 +240,21 @@ export interface ReviewSummary {
   /** Why the last look at the server failed: what is listed may be behind. */
   problem?: string;
   agents: ReviewAgent[];
+  /** What commits kept lately (a day), newest first; absent from older hubs. */
+  kept?: ReviewKept[];
+}
+
+/** A change a commit kept: whole, or in part (the rest stays pending, from the commit). */
+export interface ReviewKept {
+  path: string;
+  sessionId: string;
+  name: string;
+  commit: string;
+  at: string;
+  partial?: boolean;
+  /** The change's hunks before the commit, and those still pending (partial). */
+  hunks?: number;
+  left?: number;
 }
 
 export interface ReviewFile {
@@ -598,6 +613,7 @@ export type StudioEvent =
   | { type: 'previewLog'; previewId: string; entries: PreviewLogEntry[] | null }
   | { type: 'review'; projectId: string }
   | { type: 'reviewOverlap'; projectId: string; path: string; agents: string[] }
+  | { type: 'reviewKept'; projectId: string; commit: string; files: string[] | null; partial: string[] | null }
   | { type: 'document'; projectId: string; document: StudioDocument }
   | { type: 'documentRemoved'; projectId: string; documentId: string }
   | { type: 'diagram'; projectId: string; diagramId: string; state: string }

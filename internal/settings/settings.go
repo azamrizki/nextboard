@@ -283,6 +283,7 @@ type Settings struct {
 	NextCode      NextCode      `json:"nextcode"`
 	Host          Host          `json:"host"`
 	Voice         Voice         `json:"voice"`
+	Review        Review        `json:"review"`
 }
 
 // Defaults returns the document with every default.
@@ -320,6 +321,7 @@ func Defaults() Settings {
 		Editor:   Editor{OnSave: []OnSaveRule{}},
 		NextCode: NextCode{PermissionMode: "default", IdleExitMin: 30},
 		Voice:    defaultVoice(),
+		Review:   defaultReview(),
 	}
 }
 
@@ -417,7 +419,7 @@ const maxOnSaveRules = 50
 
 var topLevel = map[string]bool{"schemaVersion": true, "lead": true, "agents": true, "notifications": true, "shortcuts": true, "runner": true,
 	"delivery": true, "commands": true, "memory": true, "previews": true, "git": true, "usage": true, "editor": true,
-	"ui": true, "nextcode": true, "host": true, "voice": true}
+	"ui": true, "nextcode": true, "host": true, "voice": true, "review": true}
 
 // Patch applies a JSON Merge Patch and returns the full new document.
 func (s *Store) Patch(patch []byte) (Settings, error) {

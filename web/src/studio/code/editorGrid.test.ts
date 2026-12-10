@@ -127,6 +127,7 @@ vi.mock('../store', () => ({
     get: () => ({ reviewRev: {} }),
     subscribe: () => () => {},
     onReviewOverlap: new Set(),
+    onReviewKept: new Set(),
     gitTarget: (pid: string) => ({ pid, repo: '' }),
     loadGitRepos: async () => {},
     watchFs: () => () => {},

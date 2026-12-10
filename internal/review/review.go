@@ -93,6 +93,8 @@ type Config struct {
 	// Paused reports whether a project takes no snapshots now: an archived one (docs/API-board.md
 	// §1). What it has stays readable. nil = none is.
 	Paused func(projectID string) bool
+	// KeepOnCommit gives the hub setting review.keepOnCommit: KeepOff, KeepHub or KeepAll (nil).
+	KeepOnCommit func() string
 }
 
 // Change is one file an agent changed, against the state it found.
@@ -128,6 +130,8 @@ type Summary struct {
 	// Problem says why the last look at the server failed: what is listed may be behind.
 	Problem string       `json:"problem,omitempty"`
 	Agents  []AgentFiles `json:"agents"`
+	// Kept is what commits kept lately, newest first.
+	Kept []KeptFile `json:"kept"`
 }
 
 // AgentFiles is an Agent as the API shows it.
@@ -166,6 +170,8 @@ type Manager struct {
 	projects map[string]*project
 	closed   bool
 	wg       sync.WaitGroup
+	watching bool
+	done     chan struct{}
 }
 
 // New returns a manager; state on disk is read when a project is first used.
@@ -173,12 +179,15 @@ func New(cfg Config) *Manager {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Manager{cfg: cfg, projects: map[string]*project{}}
+	return &Manager{cfg: cfg, projects: map[string]*project{}, done: make(chan struct{})}
 }
 
 // Close waits for running snapshots.
 func (m *Manager) Close() {
 	m.mu.Lock()
+	if !m.closed {
+		close(m.done)
+	}
 	m.closed = true
 	all := make([]*project, 0, len(m.projects))
 	for _, p := range m.projects {
@@ -211,7 +220,8 @@ type project struct {
 	stopped chan struct{}
 	pruned  map[string]time.Time
 	// quiet counts the snapshots in a row that found nothing new.
-	quiet int
+	quiet   int
+	gitDirs map[string]gitDirEntry
 }
 
 // After quietAfter snapshots in a row with nothing new (an agent thinking, or waiting for its
@@ -230,6 +240,9 @@ type activeAgent struct {
 
 type stateFile struct {
 	Agents map[string]*Agent `json:"agents"`
+	// Heads is where HEAD of each root's repository was last seen.
+	Heads map[string]string `json:"heads,omitempty"`
+	Kept  []*Kept           `json:"kept,omitempty"`
 }
 
 func (m *Manager) project(id string) *project {
@@ -238,7 +251,12 @@ func (m *Manager) project(id string) *project {
 	if p, ok := m.projects[id]; ok {
 		return p
 	}
-	p := &project{m: m, id: id, want: map[string]bool{}, active: map[string]*activeAgent{}, hints: map[string]map[string]bool{}, ignored: map[string]bool{}, overlap: map[string]bool{}, pruned: map[string]time.Time{}, stopped: make(chan struct{})}
+	if !m.watching && !m.closed {
+		m.watching = true
+		m.wg.Add(1)
+		go m.watch()
+	}
+	p := &project{m: m, id: id, want: map[string]bool{}, active: map[string]*activeAgent{}, hints: map[string]map[string]bool{}, ignored: map[string]bool{}, overlap: map[string]bool{}, pruned: map[string]time.Time{}, gitDirs: map[string]gitDirEntry{}, stopped: make(chan struct{})}
 	p.state.Agents = map[string]*Agent{}
 	if b, err := os.ReadFile(p.statePath()); err == nil {
 		_ = json.Unmarshal(b, &p.state)
@@ -739,7 +757,7 @@ func (p *project) snapshot() error {
 	label := p.namesLocked(ids)
 	p.mu.Unlock()
 
-	changed, seen := false, false
+	changed, seen, moved := false, false, false
 	var firstErr error
 	pulled := map[*Mirror]error{}
 	for _, r := range roots {
@@ -779,8 +797,12 @@ func (p *project) snapshot() error {
 		if had && p.attribute(ctx, sh, r, list, claims) {
 			changed = true
 		}
+		if p.followHead(ctx, sh, r) {
+			moved = true
+		}
 		p.maybePrune(ctx, sh)
 	}
+	p.expireKept(ctx)
 	p.mu.Lock()
 	if seen || firstErr != nil {
 		p.quiet = 0
@@ -795,7 +817,7 @@ func (p *project) snapshot() error {
 	}
 	told := problem != p.problem
 	p.problem = problem
-	if changed {
+	if changed || moved {
 		p.saveLocked()
 	}
 	p.mu.Unlock()
@@ -1126,7 +1148,7 @@ func (p *project) noticeOverlaps() {
 // List says what each agent has changed.
 func (m *Manager) List(projectID string) Summary {
 	if len(m.cfg.Roots(projectID)) == 0 {
-		return Summary{Supported: false, Agents: []AgentFiles{}}
+		return Summary{Supported: false, Agents: []AgentFiles{}, Kept: []KeptFile{}}
 	}
 	p := m.project(projectID)
 	p.mu.Lock()
@@ -1137,7 +1159,7 @@ func (m *Manager) List(projectID string) Summary {
 			byPath[rel] = append(byPath[rel], a.Name)
 		}
 	}
-	out := Summary{Supported: true, Problem: p.problem, Agents: []AgentFiles{}}
+	out := Summary{Supported: true, Problem: p.problem, Agents: []AgentFiles{}, Kept: p.keptLocked()}
 	for id, a := range p.state.Agents {
 		if len(a.Files) == 0 {
 			continue

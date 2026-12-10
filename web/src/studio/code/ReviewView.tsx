@@ -11,6 +11,7 @@ import type { ReviewFile } from '../types';
 import { currentTheme, FONT, languageFor, monaco } from './monaco';
 import { baseWithChange, currentWithoutChange, type LineChange } from './reviewHunks';
 import type { PartService } from './partsvc';
+import { partialOf, shortCommit } from './reviewKept';
 import type { Tab, Workspace } from './workspace';
 
 const SIDE_BY_SIDE_FROM = 900;
@@ -29,6 +30,7 @@ export function ReviewView({ ws, part, tab, session, path, agent }: { ws: Worksp
   const [busy, setBusy] = useState(false);
   const language = useMemo(() => languageFor(path) ?? 'plaintext', [path]);
   const pending = part.review?.agents.find((a) => a.sessionId === session)?.files.find((f) => f.path === path);
+  const partly = pending && partialOf(part.review?.kept, session, path);
 
   const load = useCallback(async () => {
     try {
@@ -183,6 +185,15 @@ export function ReviewView({ ws, part, tab, session, path, agent }: { ws: Worksp
           Keep file
         </Button>
       </div>
+      {partly && (
+        <div className="wb-rv-view-note" role="status">
+          <Icon name="check" />
+          <span>
+            {partly.hunks && partly.left !== undefined ? `${partly.hunks - partly.left} of ${partly.hunks} changes were` : 'Part of this change was'} committed in{' '}
+            <span className="mono">{shortCommit(partly.commit)}</span> and kept. The review now starts from that commit; Undo goes back to it, not to the file before the agent.
+          </span>
+        </div>
+      )}
       {file?.binary && <div className="wb-row-msg">Binary file: nothing to compare. It can still be kept or undone.</div>}
       {file?.tooBig && <div className="wb-row-msg">Too large to compare here. It can still be kept or undone.</div>}
       <div className="wb-monaco" ref={host} data-keep-escape="" style={textual ? undefined : { display: 'none' }} />
