@@ -677,6 +677,17 @@ test('SQLite: a file of This PC through the wizard, a Laravel enum as a list, an
   await expect(review).toBeHidden();
   await expect(foot).not.toContainText('change');
   expect(execFileSync('sqlite3', [file, 'SELECT status FROM orders ORDER BY id'], { encoding: 'utf8' }).trim()).toBe('paid\npaid');
+
+  // the query it ran, a filter's value written in, to copy
+  await grid.locator('.db-grid-row').first().locator('.db-grid-td').nth(cols.indexOf('status')).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: "status = 'paid'" }).click();
+  const ran = tab.getByRole('region', { name: 'Executed query' });
+  await expect(ran).toContainText(`SELECT * FROM "main"."orders" WHERE "status" = 'paid'`);
+  await ran.getByRole('button', { name: 'Executed query' }).click();
+  await expect(ran.locator('.db-query-facts')).toContainText('Rows in all');
+  await expect(ran.locator('.db-query-count')).toContainText(`SELECT COUNT(*) FROM "main"."orders" WHERE "status" = 'paid'`);
+  await shot(page, 'sqlite-query');
+  await ran.getByRole('button', { name: 'Executed query' }).click();
 });
 
 test('Redis: keys by prefix, a hash, the console', async ({ page, hub }, info) => {

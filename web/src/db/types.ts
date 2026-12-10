@@ -269,6 +269,10 @@ export interface RowsPage {
   total: number;
   ms: number;
   sql: string;
+  /** What ran, with the filters' values written in, to read and copy */
+  shown?: string;
+  countSql?: string;
+  at?: string;
 }
 
 export interface Change {

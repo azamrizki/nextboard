@@ -26,6 +26,7 @@ import { GridPopover } from './GridMenus';
 import { loadLayout, visibleOrder } from './gridLayout';
 import { fmt, keyLetter, mod } from '../lib/keys';
 import { useLayout } from '../lib/layout';
+import { QueryBar } from './QueryBar';
 import { RecordView } from './RecordView';
 import { compactNum } from './Side';
 import { useSchemaRev } from './store';
@@ -979,6 +980,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
             <Button size="sm" variant="ghost" iconOnly icon="chevronRight" aria-label="Next page" disabled={!page || page.rows.length < limit || (total >= 0 && shownTo >= total)} onClick={() => setPageAt(offset + limit)} />
             {page && !compact && <span className="db-foot-ms tabular">{page.ms} ms</span>}
           </div>
+          {page && !compact && <QueryBar page={page} driver={conn.driver} />}
         </>
       )}
 

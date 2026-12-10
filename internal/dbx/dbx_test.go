@@ -142,6 +142,13 @@ func TestFiltersBecomeParameters(t *testing.T) {
 	if pw != ` WHERE "status" = $1 AND "note"::text LIKE $2` {
 		t.Errorf("pg where %s", pw)
 	}
+	// shown with its values, to copy
+	if s := shownWhere(pgDialect{}, Postgres, tbl, []Filter{{Column: "status", Op: "in", Values: []string{"paid", "it's"}}, {Column: "id", Op: "=", Value: "2"}}, "total > 5"); s != ` WHERE "status" IN ('paid', 'it''s') AND "id" = '2' AND (total > 5)` {
+		t.Errorf("shown pg where %s", s)
+	}
+	if s := shownWhere(myDialect{}, MySQL, tbl, []Filter{{Column: "note", Op: "contains", Value: "50%"}}, ""); s != " WHERE `note` LIKE '%50\\\\%%'" {
+		t.Errorf("shown mysql where %s", s)
+	}
 	if _, _, err := buildWhere(myDialect{}, tbl, []Filter{{Column: "nope", Op: "=", Value: "1"}}, ""); err == nil {
 		t.Error("an unknown column passed")
 	}

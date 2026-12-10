@@ -695,20 +695,36 @@ type RowsPage struct {
 	Total   int64          `json:"total"` // -1: not counted in time
 	MS      int64          `json:"ms"`
 	SQL     string         `json:"sql"`
+	// Shown and CountSQL are what ran with the filters' values written in, to read and copy
+	// (never run as they are); At is when.
+	Shown    string    `json:"shown"`
+	CountSQL string    `json:"countSql"`
+	At       time.Time `json:"at"`
 }
 
 // buildWhere writes the WHERE of a table view with parameters; columns must exist.
 func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []any, error) {
+	var args []any
+	w, err := whereWith(dl, t, fs, raw, func(v any) string {
+		args = append(args, v)
+		return dl.param(len(args))
+	})
+	return w, args, err
+}
+
+// shownWhere is buildWhere's WHERE with the values written in, for showing it.
+func shownWhere(dl dialect, d Driver, t *TableInfo, fs []Filter, raw string) string {
+	w, _ := whereWith(dl, t, fs, raw, func(v any) string { return literal(d, v) })
+	return w
+}
+
+// whereWith writes the WHERE of a table view, each value as p writes it; columns must exist.
+func whereWith(dl dialect, t *TableInfo, fs []Filter, raw string, p func(v any) string) (string, error) {
 	known := map[string]bool{}
 	for _, c := range t.Columns {
 		known[c.Name] = true
 	}
 	var parts []string
-	var args []any
-	p := func(v any) string {
-		args = append(args, v)
-		return dl.param(len(args))
-	}
 	// SQLite's LIKE has no escape character unless told
 	esc := ""
 	if _, ok := dl.(liteDialect); ok {
@@ -716,7 +732,7 @@ func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []an
 	}
 	for _, f := range fs {
 		if !known[f.Column] {
-			return "", nil, invalid("no column %q in %s", f.Column, t.Name)
+			return "", invalid("no column %q in %s", f.Column, t.Name)
 		}
 		col := dl.quote(f.Column)
 		switch strings.ToLower(f.Op) {
@@ -738,7 +754,7 @@ func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []an
 			parts = append(parts, castText(dl, col)+" LIKE "+p("%"+likeEscape(f.Value))+esc)
 		case "in", "not in":
 			if len(f.Values) == 0 {
-				return "", nil, invalid("%s %s: no values", f.Column, f.Op)
+				return "", invalid("%s %s: no values", f.Column, f.Op)
 			}
 			var ph []string
 			for _, v := range f.Values {
@@ -755,23 +771,23 @@ func buildWhere(dl dialect, t *TableInfo, fs []Filter, raw string) (string, []an
 			parts = append(parts, col+" IS NOT NULL")
 		case "between":
 			if len(f.Values) != 2 {
-				return "", nil, invalid("%s between: two values", f.Column)
+				return "", invalid("%s between: two values", f.Column)
 			}
 			parts = append(parts, col+" BETWEEN "+p(f.Values[0])+" AND "+p(f.Values[1]))
 		default:
-			return "", nil, invalid("filter operator %q", f.Op)
+			return "", invalid("filter operator %q", f.Op)
 		}
 	}
 	if raw = strings.TrimSpace(raw); raw != "" {
 		if strings.Contains(raw, ";") {
-			return "", nil, invalid("WHERE: one condition, no ;")
+			return "", invalid("WHERE: one condition, no ;")
 		}
 		parts = append(parts, "("+raw+")")
 	}
 	if len(parts) == 0 {
-		return "", nil, nil
+		return "", nil
 	}
-	return " WHERE " + strings.Join(parts, " AND "), args, nil
+	return " WHERE " + strings.Join(parts, " AND "), nil
 }
 
 func castText(dl dialect, col string) string {
@@ -839,7 +855,10 @@ func (e *sqlEngine) Rows(ctx context.Context, rq RowsRequest) (*RowsPage, error)
 	if err != nil {
 		return nil, err
 	}
-	page := &RowsPage{Columns: cols, Rows: data, Total: -1, MS: time.Since(start).Milliseconds(), SQL: q}
+	shown := shownWhere(e.dl, e.c.Driver, t, rq.Filters, rq.Where)
+	page := &RowsPage{Columns: cols, Rows: data, Total: -1, MS: time.Since(start).Milliseconds(), SQL: q, At: start.UTC(),
+		Shown:    "SELECT * FROM " + from + shown + order + e.dl.limit(rq.Limit, rq.Offset),
+		CountSQL: "SELECT COUNT(*) FROM " + from + shown}
 	if page.Rows == nil {
 		page.Rows = [][]any{}
 	}
