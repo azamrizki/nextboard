@@ -238,8 +238,10 @@ NextCode is NextBoard's own code agent: a console that is a chat instead of a te
 
 ### Databases
 
-- **A database client per project**, in the spirit of DBeaver or TablePlus: MySQL, MariaDB, PostgreSQL, Redis and Valkey, in the Code view's Databases view or a card on the board. The hub connects; a browser never reaches a database.
-- **Tables and SQL.** Rows with filters, foreign keys to follow and edits committed together; an SQL editor with results, a chart and Explain; export to CSV, JSON or SQL.
+- **A database client per project**, in the spirit of DBeaver or TablePlus: MySQL, MariaDB, PostgreSQL, SQLite, Redis and Valkey, in the Code view's Databases view or a card on the board. The hub connects; a browser never reaches a database. A SQLite file can be on This PC or on a server over SSH.
+- **Cells edit by their type.** A whole number takes only digits, a date gets a calendar, an enum or a `CHECK (… IN (…))` (a Laravel enum on PostgreSQL) a list, a boolean a check box, a foreign key a lookup by name, JSON a bigger box. A value that does not fit shows red and holds Save back.
+- **A grid as DBeaver's.** Pick cells or rows, set one value in many rows, duplicate, mark rows to delete on Save, undo and redo. Tab shows rows as records. A right click gives a cell's or a column's menu: filter by type or by distinct values with their counts, sort, hide, pin, size. Copy and paste as spreadsheet text, or with Advanced copy and paste (CSV, SQL INSERT or UPDATE, JSON, Markdown…).
+- **Tables and SQL.** Filters, foreign keys to follow and edits saved together in one transaction, with the SQL to review first; an SQL editor with results, a chart, Explain and Format; export to CSV, JSON or SQL.
 - **Safe by type.** Local, development, staging or production, each with its colour. Production is read-only to start with, writes to staging ask first, and a `DROP` or a `DELETE` without `WHERE` asks you to type the connection's name, then runs in a transaction you commit or roll back.
 - **Wherever it runs.** Directly, through a machine the hub already reaches, or an SSH tunnel with jump hosts and `~/.ssh/config`. Connections in the project's `.env` files are found for you.
 - **Agents ask before they write.** The project's agents read through hub tools; a write waits for your approval, and masked columns never reach their model. **SmartDB** turns your words into filters and SQL with your own Claude Code.
@@ -345,6 +347,7 @@ A project holds up to eight named parts, each a folder on This PC or on an SSH m
 
 - A layout of its own for every page. On a phone the board is a canvas or a Cards list, with tabs at the bottom.
 - Key bars for consoles and the editor, and notifications when an agent needs you.
+- Databases by finger: on a tablet a grid with taller rows and a long press for the menu; on a phone rows as cards, picked with a long press, each one a sheet with the phone's own pickers.
 - Install it as an app over HTTPS. Over plain HTTP you get a home screen shortcut and a warning.
 
 <p align="center"><img src="docs/media/phone.png" width="640" alt="Two phone screens: the Cards list, and a console that needs you with a key bar above the bottom tabs"></p>
