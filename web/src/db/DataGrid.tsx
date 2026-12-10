@@ -95,10 +95,14 @@ export interface GridProps {
   filters?: GridFilters;
   /** kept but not shown (the record view is): it keeps its cell, and takes the focus back */
   hidden?: boolean;
+  /** a touch screen (mockup db-table-editor, 13): taller rows, a tap on the current cell edits
+   * it, a tap on a row's number adds it to the picked ones, a long press gives the menu */
+  touch?: boolean;
   label: string;
 }
 
 const ROW_H = 29;
+const TOUCH_ROW_H = 36;
 const RN_W = 46;
 
 export function cellText(v: Cell | unknown): string {
@@ -226,6 +230,10 @@ export function DataGrid(p: GridProps) {
   const setRowSel = p.onRowSel ?? setOwnRows;
   const rowSet = useMemo(() => new Set(rowSel), [rowSel]);
   const lastRow = useRef<number | null>(null);
+  const ROW = p.touch ? TOUCH_ROW_H : ROW_H;
+  // what the last press was made with: a finger taps where a mouse would double-click
+  const finger = useRef(false);
+  const press = useRef<{ t: number; x: number; y: number } | null>(null);
   const drag = useRef(false);
   const advancedPaste = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number; kind: 'cell' | 'head' | 'hidden'; col?: number } | null>(null);
@@ -279,8 +287,8 @@ export function DataGrid(p: GridProps) {
   // a page gone: its cells too
   const at = cur && cur.r < total && cur.c < vis.length ? cur : null;
 
-  const from = Math.max(0, Math.floor(top / ROW_H) - 8);
-  const to = Math.min(total, Math.ceil((top + height) / ROW_H) + 8);
+  const from = Math.max(0, Math.floor(top / ROW) - 8);
+  const to = Math.min(total, Math.ceil((top + height) / ROW) + 8);
 
   const valueAt = (r: number, i: number): unknown => {
     if (r < added.length) return added[r][p.columns[i].name] ?? null;
@@ -325,8 +333,8 @@ export function DataGrid(p: GridProps) {
   const scrollTo = (r: number, k?: number) => {
     const el = box.current;
     if (!el) return;
-    if (r * ROW_H < el.scrollTop) el.scrollTop = r * ROW_H;
-    if ((r + 2) * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = (r + 2) * ROW_H - el.clientHeight;
+    if (r * ROW < el.scrollTop) el.scrollTop = r * ROW;
+    if ((r + 2) * ROW > el.scrollTop + el.clientHeight) el.scrollTop = (r + 2) * ROW - el.clientHeight;
     if (k === undefined || pinned.has(names[vis[k]])) return;
     // a column under the pinned ones, or past the right edge, comes into view
     let x = RN_W;
@@ -489,7 +497,7 @@ export function DataGrid(p: GridProps) {
     if (e.shiftKey && lastRow.current !== null) {
       const span = between(lastRow.current, r);
       next = e.ctrlKey || e.metaKey ? [...new Set([...rowSel, ...span])] : span;
-    } else if (e.ctrlKey || e.metaKey) {
+    } else if (e.ctrlKey || e.metaKey || finger.current) {
       next = rowSet.has(r) ? rowSel.filter((x) => x !== r) : [...rowSel, r];
       lastRow.current = r;
     } else {
@@ -510,6 +518,11 @@ export function DataGrid(p: GridProps) {
     // picks cells, not text
     e.preventDefault();
     box.current?.focus();
+    // a finger on the current cell: its editor
+    if (finger.current && at?.r === r && at.c === k && !rowSel.length && !rect) {
+      startEdit(r, k);
+      return;
+    }
     if (e.shiftKey && at) {
       setAnchor(rect ? anchor : at);
       setCur({ r, c: k });
@@ -522,16 +535,43 @@ export function DataGrid(p: GridProps) {
     if (r >= added.length) p.onSelect?.(r - added.length);
   };
 
-  const cellMenu = (e: RMouseEvent, r: number, k: number) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const openCellMenu = (r: number, k: number, x: number, y: number) => {
     if (!rowSet.has(r) && !inRect(r, k)) {
       setCur({ r, c: k });
       setAnchor({ r, c: k });
       if (rowSel.length) setRowSel([]);
       if (r >= added.length) p.onSelect?.(r - added.length);
     }
-    setMenu({ x: e.clientX, y: e.clientY, kind: 'cell' });
+    setMenu({ x, y, kind: 'cell' });
+  };
+  const cellMenu = (e: RMouseEvent, r: number, k: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openCellMenu(r, k, e.clientX, e.clientY);
+  };
+
+  // a long press of a finger: the cell's menu (iOS gives no contextmenu event for it)
+  const onPointerDown = (e: RPointerEvent) => {
+    finger.current = e.pointerType === 'touch';
+    if (!finger.current) return;
+    const el = (e.target as Element).closest<HTMLElement>('[data-r]');
+    if (!el) return;
+    const r = Number(el.dataset.r);
+    const k = el.dataset.k === undefined ? (at?.c ?? 0) : Number(el.dataset.k);
+    const x = e.clientX;
+    const y = e.clientY;
+    const t = window.setTimeout(() => {
+      press.current = null;
+      openCellMenu(r, k, x, y);
+    }, 550);
+    press.current = { t, x, y };
+  };
+  const endPress = (e?: RPointerEvent) => {
+    const pr = press.current;
+    if (!pr) return;
+    if (e && e.type === 'pointermove' && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < 10) return;
+    window.clearTimeout(pr.t);
+    press.current = null;
   };
 
   const headMenu = (e: RMouseEvent, i: number) => {
@@ -642,7 +682,7 @@ export function DataGrid(p: GridProps) {
         return;
       }
     }
-    const page = Math.max(1, Math.floor((box.current?.clientHeight ?? 300) / ROW_H) - 2);
+    const page = Math.max(1, Math.floor((box.current?.clientHeight ?? 300) / ROW) - 2);
     switch (e.key) {
       case 'ArrowDown':
         goTo(mod ? total - 1 : at.r + 1, at.c, e.shiftKey);
@@ -692,6 +732,8 @@ export function DataGrid(p: GridProps) {
     const v = valueAt(at.r, vis[at.c]);
     const items: MenuEntry[] = [];
     if (p.editable && one && canEditCell(at.r, at.c)) items.push({ label: 'Edit cell', icon: 'pencil', shortcut: 'Enter', onSelect: () => startEdit(at.r, at.c) });
+    const open = p.onOpenRow;
+    if (open && at.r >= added.length && rows.length === 1) items.push({ label: 'Open the row', icon: 'table', shortcut: 'Space', onSelect: () => open(at.r - added.length) });
     items.push(
       { label: one ? 'Copy' : `Copy ${plural(nCells, 'cell')}`, icon: 'copy', shortcut: 'Ctrl C', onSelect: () => void copySelection() },
       { label: 'Advanced copy…', icon: 'copy', shortcut: 'Ctrl Shift C', onSelect: () => setCopyDlg(copySource()) },
@@ -791,15 +833,19 @@ export function DataGrid(p: GridProps) {
 
   return (
     <div
-      className="db-grid"
+      className={`db-grid ${p.touch ? 'is-touch' : ''}`}
       ref={box}
+      onPointerDown={onPointerDown}
+      onPointerMove={endPress}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
       hidden={p.hidden}
       tabIndex={0}
       role="grid"
       aria-label={p.label}
       aria-rowcount={total}
       aria-multiselectable
-      onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      onScroll={(e) => (setTop(e.currentTarget.scrollTop), endPress())}
       onKeyDown={onKey}
       onCopy={onCopy}
       onPaste={onPaste}
@@ -861,7 +907,7 @@ export function DataGrid(p: GridProps) {
             );
           })}
         </div>
-        <div style={{ height: total * ROW_H, position: 'relative' }}>
+        <div style={{ height: total * ROW, position: 'relative' }}>
           {Array.from({ length: Math.max(0, to - from) }, (_, n) => {
             const r = from + n;
             const isAdded = r < added.length;
@@ -877,7 +923,7 @@ export function DataGrid(p: GridProps) {
                 role="row"
                 aria-selected={rowPicked || undefined}
                 className={`db-grid-row ${isAdded ? 'is-new' : ''} ${del ? 'is-del' : ''} ${sel ? 'is-sel' : ''} ${rowPicked ? 'is-picked' : ''}`}
-                style={{ top: r * ROW_H }}
+                style={{ top: r * ROW }}
               >
                 <div className="db-grid-rn" role="rowheader">
                   <button
@@ -887,6 +933,7 @@ export function DataGrid(p: GridProps) {
                     aria-pressed={rowPicked}
                     title={isAdded ? 'A new row' : 'Pick the row (Ctrl, Shift: more) · double-click: open it'}
                     tabIndex={-1}
+                    data-r={r}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={(e) => pickRow(e, r)}
                     onDoubleClick={() => !isAdded && p.onOpenRow?.(row)}
@@ -918,6 +965,8 @@ export function DataGrid(p: GridProps) {
                   const bad = c.spec && (isEdited || (isAdded && !unset)) ? checkValue(c.spec, v) : isAdded && unset && c.spec && !c.spec.nullable && !c.spec.auto && !c.spec.hasDefault ? 'needs a value (NOT NULL)' : null;
                   const common = {
                     role: 'gridcell',
+                    'data-r': r,
+                    'data-k': k,
                     'aria-selected': inSel || undefined,
                     onMouseDown: (e: RMouseEvent) => cellDown(e, r, k),
                     onMouseEnter: () => {

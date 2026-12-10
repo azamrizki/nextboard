@@ -16,7 +16,7 @@ import { expect, test, type Hub } from './hub';
 const PG_IMAGE = 'postgres:18.6-alpine';
 const REDIS_IMAGE = 'redis:8.4.8-alpine';
 const NAME = `nb-dbtest-e2e-${process.pid}`;
-const RUN_ON = ['light', 'dark', 'phone'];
+const RUN_ON = ['light', 'dark', 'phone', 'tablet-landscape'];
 
 /** The servers the shard script started: {pg, pgPort, redis, redisPort, pw}. */
 const SHARED = process.env.NB_E2E_DB ? (JSON.parse(process.env.NB_E2E_DB) as { pg: string; pgPort: number; redis: string; redisPort: number; pw: string }) : null;
@@ -117,7 +117,8 @@ test.afterAll(() => {
 
 test.beforeEach(({}, info) => {
   test.skip(!have, `Docker with ${PG_IMAGE} and ${REDIS_IMAGE} is needed`);
-  test.skip(!RUN_ON.includes(info.project.name), 'desktop in both themes, and a phone');
+  test.skip(!RUN_ON.includes(info.project.name), 'desktop in both themes, a phone and a tablet');
+  test.skip(info.project.name === 'tablet-landscape' && !info.title.startsWith('a tablet'), 'the tablet runs its own test');
 });
 
 async function shot(page: Page, name: string) {
@@ -771,4 +772,87 @@ test('a phone: the connections as cards, a table as a list, a row as a sheet', a
   const b = (await obj(page).boundingBox())!;
   expect(b.x + b.width).toBeLessThanOrEqual(vw + 1);
   await shot(page, 'phone');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: /^Row 1/ })).toBeHidden();
+
+  // a long press picks a row, a tap more; the picked ones as records, then marked to go
+  const cards = obj(page).locator('.db-rowcard');
+  await cards.nth(0).dispatchEvent('contextmenu');
+  const pickbar = obj(page).getByRole('toolbar', { name: 'Picked rows', exact: true });
+  await expect(pickbar).toContainText('1 picked');
+  await cards.nth(1).tap();
+  await expect(pickbar).toContainText('2 picked');
+  await expect(cards.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  const acts = obj(page).getByRole('toolbar', { name: 'Actions on the picked rows' });
+  await shot(page, 'phone-picked');
+  await acts.getByRole('button', { name: 'Record' }).tap();
+  const sheet = page.getByRole('dialog', { name: /^Row/ });
+  await expect(sheet).toContainText('1 / 2');
+  await sheet.getByRole('button', { name: 'Next row' }).tap();
+  await expect(sheet).toContainText('2 / 2');
+  await page.keyboard.press('Escape');
+  await acts.getByRole('button', { name: 'Delete' }).tap();
+  await expect(obj(page).locator('.db-rowcard.is-del')).toHaveCount(2);
+  await expect(obj(page).locator('.db-foot')).toContainText('2 changes');
+  await pickbar.getByRole('button', { name: 'Clear the picked rows' }).tap();
+  await expect(pickbar).toBeHidden();
+});
+
+test('a tablet: rows for a finger, a tap edits, a long press gives the menu, the row as a drawer', async ({ page, hub }, info) => {
+  test.skip(info.project.name !== 'tablet-landscape', 'a tablet');
+  test.setTimeout(90_000);
+  const db = freshShop();
+  psql(db, `CREATE TABLE tags (id serial PRIMARY KEY, name varchar(20) NOT NULL, level int); INSERT INTO tags (name, level) VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4);`);
+  const p = await hub.project('DB tablet');
+  await pgConnection(hub, p.id, 'tab-pg', db);
+  const ws = await openDatabases(page, p.id);
+  await ws.getByRole('button', { name: /^tab-pg/ }).tap();
+  await ws.getByRole('tree', { name: 'tab-pg schema' }).getByRole('button', { name: /^tags/ }).tap({ timeout: 20_000 });
+  const tab = obj(page);
+  const foot = tab.locator('.db-foot');
+  const grid = tab.getByRole('grid', { name: 'tags rows' });
+  await expect(foot).toContainText('of 4', { timeout: 15_000 });
+  // narrow, the rows are a list as on a phone; with the side view closed, a grid for a finger
+  await expect(tab.locator('.db-rowcard')).toHaveCount(4);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Databases', exact: true }).tap();
+  await grid.locator('.db-grid-th-btn').first().tap();
+  await expect(grid.locator('.db-grid-th').first()).toHaveAttribute('aria-sort', 'ascending');
+  await expect(grid).toHaveClass(/is-touch/);
+  expect(Math.round((await grid.locator('.db-grid-row').first().boundingBox())!.height)).toBeGreaterThanOrEqual(36);
+  const cols = await grid.locator('.db-grid-th').evaluateAll((ths) => ths.map((th) => (th.querySelector('.db-grid-th-name')?.textContent ?? '').replace(/[↑↓]/g, '').trim()));
+  const cell = (row: number, col: string) => grid.locator('.db-grid-row').nth(row - 1).locator('.db-grid-td').nth(cols.indexOf(col));
+
+  // the column menu's button shows without a hover
+  await grid.getByRole('button', { name: 'Menu of name' }).tap();
+  await expect(page.getByRole('menuitem', { name: 'Hide the column' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // a tap on the current cell edits it
+  await cell(3, 'name').tap();
+  await cell(3, 'name').tap();
+  await expect(grid.getByRole('textbox', { name: /^name/ })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('cc');
+  await page.keyboard.press('Enter');
+  await expect(cell(3, 'name')).toHaveText('cc');
+
+  // row numbers tapped add up
+  await grid.getByRole('button', { name: 'Row 1', exact: true }).tap();
+  await grid.getByRole('button', { name: 'Row 2', exact: true }).tap();
+  await expect(tab.getByRole('toolbar', { name: 'Picked rows' })).toContainText('2 rows picked');
+  await shot(page, 'tablet-picked');
+
+  // a long press: the cell's menu; the row opens as a drawer that steps with ◀ ▶
+  const box = (await cell(4, 'level').boundingBox())!;
+  await cell(4, 'level').dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, clientX: box.x + 10, clientY: box.y + 10, bubbles: true });
+  await expect(page.getByRole('menu', { name: 'Cell actions' })).toBeVisible();
+  await cell(4, 'level').dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true, clientX: box.x + 10, clientY: box.y + 10, bubbles: true });
+  await page.getByRole('menuitem', { name: 'Open the row' }).tap();
+  const drawer = tab.getByRole('complementary', { name: 'The row' });
+  await expect(drawer).toContainText('Row 4');
+  expect(await drawer.evaluate((el) => getComputedStyle(el).position)).toBe('absolute');
+  await drawer.getByRole('button', { name: 'Previous row' }).tap();
+  await expect(drawer).toContainText('Row 3');
+  await expect(drawer.getByLabel(/^name/)).toHaveValue('cc');
+  await shot(page, 'tablet-drawer');
 });

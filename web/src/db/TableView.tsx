@@ -17,13 +17,14 @@ import { dbApi, downloadExport, type RowsRequest } from './api';
 import { boolOf, checkValue, editText, sendValue, specOf, type ColumnSpec } from './cellType';
 import { FieldEditor } from './CellEditor';
 import { AdvancedCopy } from './ClipDialogs';
-import { DEFAULT_COPY, formatCopy, quoteIdent, sqlLiteral, type CopyFormat, type CopySource } from './clip';
+import { copyText, DEFAULT_COPY, formatCopy, quickCopy, quoteIdent, sqlLiteral, type CopyFormat, type CopySource } from './clip';
 import { useConfirmRunner } from './Confirm';
 import { cellText, DataGrid, isNumType, numText, pillTone, type GridColumn, type GridFilters, type Put } from './DataGrid';
 import { DistinctPicker } from './DistinctPicker';
 import { useFkSources, type FkSource } from './fkLookup';
 import { GridPopover } from './GridMenus';
 import { loadLayout, visibleOrder } from './gridLayout';
+import { useLayout } from '../lib/layout';
 import { RecordView } from './RecordView';
 import { compactNum } from './Side';
 import { useSchemaRev } from './store';
@@ -163,6 +164,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   const rev = useSchemaRev(conn.id);
   const [run, confirmDialog] = useConfirmRunner(conn);
   const limit = conn.limits.pageSize || 100;
+  const touch = useLayout().input === 'touch';
 
   useEffect(() => {
     let live = true;
@@ -615,6 +617,31 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
   const views = compact ? VIEWS.filter((v) => v.id !== 'indexes') : VIEWS;
   const smartAsk = smartOn && conn.agents.askBar !== false;
 
+  // the row's panel steps through the picked rows when it shows one of them, else the page's
+  const pagePicked = picked.filter((r) => r >= A).map((r) => r - A);
+  const stepList = pagePicked.length > 1 && selected !== null && pagePicked.includes(selected) ? pagePicked : (page?.rows ?? []).map((_, i) => i);
+  const stepAt = selected === null ? -1 : stepList.indexOf(selected);
+  const allDeleted = picked.length > 0 && picked.every((r) => r >= A && deleted.has(r - A));
+
+  const copyPicked = async () => {
+    const src = pickedSource();
+    if (await copyText(quickCopy(src.columns.map((c) => c.name), src.rows, true))) toast.success(`Copied ${src.rows.length} row${src.rows.length === 1 ? '' : 's'}`);
+    else toast.error('The browser did not let the copy through');
+  };
+
+  const bulkSet = (
+    <BulkSet
+      columns={columns.filter((c) => c.spec && c.spec.kind !== 'readonly')}
+      n={picked.length}
+      native={compact}
+      onApply={(col, value) => {
+        onPut(picked.filter((r) => r < A || !deleted.has(r - A)).map((r) => ({ r, col, value })));
+        setBulk(false);
+      }}
+      onCancel={() => setBulk(false)}
+    />
+  );
+
   const detailEl =
     detail && selectedRow && page ? (
       <RowDetail
@@ -629,6 +656,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
         editable={canEdit}
         deleted={deleted.has(selected!)}
         sheet={compact}
+        step={stepAt < 0 ? undefined : { at: stepAt, of: stepList.length, go: (d) => stepList[stepAt + d] !== undefined && setSelected(stepList[stepAt + d]) }}
         onEdit={(col, v) => onEdit(selected!, col, v)}
         onDelete={() => toggleDelete([selected! + A])}
         onFollow={(col) => followFk(col, selectedRow[page.columns.findIndex((c) => c.name === col)])}
@@ -642,7 +670,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
     ) : null;
 
   return (
-    <div className={`db-table ${compact ? 'is-compact' : ''} ${card ? 'is-card' : ''}`} onKeyDown={onKeys}>
+    <div className={`db-table ${compact ? 'is-compact' : ''} ${card ? 'is-card' : ''} ${touch && !compact ? 'is-touch' : ''}`} onKeyDown={onKeys}>
       <div className="db-tbar">
         <div className="db-seg" role="tablist" aria-label="Table view">
           {views.map((v) => (
@@ -747,18 +775,25 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
               )}
             </form>
           )}
-          {bulk && (
+          {bulk && !compact && (
             <GridPopover anchor={setBtn} label={`Set a value in ${picked.length} rows`} width={320} onClose={() => setBulk(false)}>
-              <BulkSet
-                columns={columns.filter((c) => c.spec && c.spec.kind !== 'readonly')}
-                n={picked.length}
-                onApply={(col, value) => {
-                  onPut(picked.filter((r) => r < A || !deleted.has(r - A)).map((r) => ({ r, col, value })));
-                  setBulk(false);
-                }}
-                onCancel={() => setBulk(false)}
-              />
+              {bulkSet}
             </GridPopover>
+          )}
+          {bulk && compact && (
+            <Modal title={`Set a value in ${picked.length} row${picked.length === 1 ? '' : 's'}`} icon="pencil" size="sm" className="db-row-sheet" onClose={() => setBulk(false)}>
+              {bulkSet}
+            </Modal>
+          )}
+          {compact && pagePicked.length > 0 && page && (
+            <div className="db-pickbar" role="toolbar" aria-label="Picked rows">
+              <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="Clear the picked rows" onClick={() => setRowSel([])} />
+              <b>{pagePicked.length} picked</b>
+              <span className="db-spacer" />
+              <Button size="sm" variant="ghost" onClick={() => setRowSel(page.rows.map((_, i) => i + A))}>
+                All
+              </Button>
+            </div>
           )}
           {copyDlg && <AdvancedCopy source={copyDlg} onClose={() => setCopyDlg(null)} />}
           <div className="db-table-body">
@@ -767,7 +802,15 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                 {error}
               </div>
             ) : compact && page ? (
-              <RowList info={info} page={page} pk={pk} deleted={deleted} onOpen={(i) => (setSelected(i), setDetail(true))} />
+              <RowList
+                info={info}
+                page={page}
+                pk={pk}
+                deleted={deleted}
+                picked={new Set(pagePicked)}
+                onPick={(i) => setRowSel(rowSel.includes(i + A) ? rowSel.filter((r) => r !== i + A) : [...rowSel, i + A])}
+                onOpen={(i) => (setSelected(i), setDetail(true))}
+              />
             ) : (
               <>
                 {record && page && (
@@ -790,6 +833,7 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
                 <DataGrid
                   label={`${table} rows`}
                   hidden={record && !!page}
+                  touch={touch}
                   columns={columns}
                   rows={page?.rows ?? []}
                   first={offset + 1}
@@ -868,6 +912,30 @@ export function TableView({ conn, database = '', schema, table, compact, card, o
               </div>
             )}
           </div>
+          {compact && pagePicked.length > 0 && (
+            <div className="db-phone-acts" role="toolbar" aria-label="Actions on the picked rows">
+              {canEdit && (
+                <button type="button" onClick={() => setBulk(true)}>
+                  <Icon name="pencil" />
+                  Set value
+                </button>
+              )}
+              <button type="button" onClick={() => void copyPicked()}>
+                <Icon name="copy" />
+                Copy
+              </button>
+              <button type="button" onClick={() => (setSelected(pagePicked[0]), setDetail(true))}>
+                <Icon name="rows" />
+                Record
+              </button>
+              {canEdit && (
+                <button type="button" className={allDeleted ? '' : 'is-danger'} onClick={() => toggleDelete(picked)}>
+                  <Icon name={allDeleted ? 'undo' : 'trash'} />
+                  {allDeleted ? 'Keep' : 'Delete'}
+                </button>
+              )}
+            </div>
+          )}
           {compact && detailEl}
           <div className="db-foot">
             {pending > 0 ? (
@@ -1020,7 +1088,7 @@ function FilterAdder({ columns, onAdd }: { columns: string[]; onAdd: (f: Filter)
 }
 
 /** The bulk bar's Set value: one column, its editor, NULL when it takes it (mockup db-table-editor, 7). */
-function BulkSet({ columns, n, onApply, onCancel }: { columns: GridColumn[]; n: number; onApply: (col: string, value: unknown) => void; onCancel: () => void }) {
+function BulkSet({ columns, n, native, onApply, onCancel }: { columns: GridColumn[]; n: number; native?: boolean; onApply: (col: string, value: unknown) => void; onCancel: () => void }) {
   const [col, setCol] = useState(columns[0]?.name ?? '');
   const [value, setValue] = useState<unknown>(null);
   const [nul, setNul] = useState(false);
@@ -1044,7 +1112,7 @@ function BulkSet({ columns, n, onApply, onCancel }: { columns: GridColumn[]; n: 
       <label className="db-bulkset-l" htmlFor="db-bulk-val" id="db-bulk-val-l">
         Value
       </label>
-      {spec && !nul && <FieldEditor key={col} id="db-bulk-val" spec={spec} value={value} edited={false} readOnly={false} fk={c?.fkSource} onChange={setValue} />}
+      {spec && !nul && <FieldEditor key={col} id="db-bulk-val" spec={spec} value={value} edited={false} readOnly={false} native={native} fk={c?.fkSource} onChange={setValue} />}
       {nul && <div className="db-bulkset-null">NULL</div>}
       {spec?.nullable && (
         <label className="db-bulkset-ck">
@@ -1065,7 +1133,44 @@ function BulkSet({ columns, n, onApply, onCancel }: { columns: GridColumn[]; n: 
 }
 
 /** A phone's rows (mockup 7): the key and its status, an amount, and who and when under them. */
-function RowList({ info, page, pk, deleted, onOpen }: { info: TableInfo | null; page: RowsPage; pk: string[]; deleted: Set<number>; onOpen: (i: number) => void }) {
+function RowList({
+  info,
+  page,
+  pk,
+  deleted,
+  picked,
+  onPick,
+  onOpen,
+}: {
+  info: TableInfo | null;
+  page: RowsPage;
+  pk: string[];
+  deleted: Set<number>;
+  picked: Set<number>;
+  onPick: (i: number) => void;
+  onOpen: (i: number) => void;
+}) {
+  // a long press picks a row (mockup db-table-editor, 13); then a tap picks more
+  const press = useRef<{ t: number; x: number; y: number } | null>(null);
+  const long = useRef(false);
+  const picking = picked.size > 0;
+  const startPress = (e: React.PointerEvent, i: number) => {
+    long.current = false;
+    if (e.pointerType === 'mouse') return;
+    const t = window.setTimeout(() => {
+      press.current = null;
+      if (long.current) return;
+      long.current = true;
+      onPick(i);
+    }, 500);
+    press.current = { t, x: e.clientX, y: e.clientY };
+  };
+  const endPress = (e?: React.PointerEvent) => {
+    const pr = press.current;
+    if (!pr || (e?.type === 'pointermove' && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < 10)) return;
+    window.clearTimeout(pr.t);
+    press.current = null;
+  };
   const cols = page.columns.map((c) => c.name);
   const byName = new Map((info?.columns ?? []).map((c) => [c.name, c]));
   const fkCols = new Set((info?.foreignKeys ?? []).flatMap((f) => f.columns));
@@ -1084,14 +1189,36 @@ function RowList({ info, page, pk, deleted, onOpen }: { info: TableInfo | null; 
   };
   if (page.rows.length === 0) return <div className="db-empty">No rows</div>;
   return (
-    <ul className="db-rowlist" aria-label="Rows">
+    <ul className={`db-rowlist ${picking ? 'is-picking' : ''}`} aria-label="Rows" onScroll={() => endPress()}>
       {page.rows.map((r, i) => {
         const sub = [fkI >= 0 && r[fkI] !== null ? `${cols[fkI].replace(/_id$/, '')} ${cellText(r[fkI])}` : '', timeI >= 0 && r[timeI] !== null ? when(r[timeI]) : '', fkI < 0 && textI >= 0 && r[textI] !== null ? cellText(r[textI]) : '']
           .filter(Boolean)
           .join(' · ');
         return (
           <li key={i}>
-            <button type="button" className={`db-rowcard ${deleted.has(i) ? 'is-del' : ''}`} onClick={() => onOpen(i)}>
+            <button
+              type="button"
+              className={`db-rowcard ${deleted.has(i) ? 'is-del' : ''} ${picked.has(i) ? 'is-picked' : ''}`}
+              aria-pressed={picking ? picked.has(i) : undefined}
+              onPointerDown={(e) => startPress(e, i)}
+              onPointerMove={endPress}
+              onPointerUp={endPress}
+              onPointerCancel={endPress}
+              onContextMenu={(e) => {
+                // Android's long press, a mouse's right click
+                e.preventDefault();
+                endPress();
+                if (long.current) return;
+                long.current = true;
+                onPick(i);
+              }}
+              onClick={() => {
+                if (long.current) return void (long.current = false);
+                if (picking) onPick(i);
+                else onOpen(i);
+              }}
+            >
+              {picking && <span className="db-rowcard-ck" aria-hidden="true" />}
               <span className="db-rowcard-top">
                 <b className="mono">#{cellText(r[idI])}</b>
                 {pillI >= 0 && r[pillI] !== null && <span className={`db-pill tone-${pillTone(cellText(r[pillI]))}`}>{cellText(r[pillI])}</span>}
@@ -1119,6 +1246,8 @@ function RowDetail(p: {
   editable: boolean;
   deleted: boolean;
   sheet?: boolean;
+  /** ◀ ▶: the row's place in the rows it steps through */
+  step?: { at: number; of: number; go: (d: -1 | 1) => void };
   onEdit: (col: string, v: unknown) => void;
   onDelete: () => void;
   onFollow: (col: string) => void;
@@ -1129,6 +1258,15 @@ function RowDetail(p: {
   const cols = new Map((p.info?.columns ?? []).map((c) => [c.name, c]));
   const fks = p.info?.foreignKeys ?? [];
   const canEdit = p.editable && editing;
+  const step = p.step && p.step.of > 1 && (
+    <span className="db-detail-step">
+      <Button size="sm" variant="ghost" iconOnly icon="chevronLeft" aria-label="Previous row" disabled={p.step.at === 0} onClick={() => p.step?.go(-1)} />
+      <span className="tabular">
+        {p.step.at + 1} / {p.step.of}
+      </span>
+      <Button size="sm" variant="ghost" iconOnly icon="chevronRight" aria-label="Next row" disabled={p.step.at >= p.step.of - 1} onClick={() => p.step?.go(1)} />
+    </span>
+  );
   const fields = (
     <div className="db-detail-body">
       {p.columns.map((name, i) => {
@@ -1196,7 +1334,7 @@ function RowDetail(p: {
         size="md"
         onClose={p.onClose}
         className="db-row-sheet"
-        actions={<span className="db-detail-sub">{p.table}</span>}
+        actions={step || <span className="db-detail-sub">{p.table}</span>}
         footer={
           <>
             <Button icon="copy" onClick={() => void navigator.clipboard?.writeText(JSON.stringify(json, null, 2)).then(() => toast.success('Copied'))}>
@@ -1225,6 +1363,7 @@ function RowDetail(p: {
         <b>Row {p.pkValue}</b>
         <span className="db-detail-sub">{p.table}</span>
         <span className="db-spacer" />
+        {step}
         <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="Close the row" onClick={p.onClose} />
       </div>
       {fields}
