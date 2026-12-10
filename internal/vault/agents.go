@@ -62,6 +62,9 @@ type AgentSudo struct {
 	// Patterns limit what a session or always grant lets run without asking: a command that
 	// matches none of them asks again. None = any command.
 	Patterns []string `json:"patterns,omitempty"`
+	// NoPassword: a sudo password item left empty, for sudo that asks for none (NOPASSWD). The
+	// hub then runs sudo -n and gives it nothing; a server that does ask refuses the command.
+	NoPassword bool `json:"noPassword,omitempty"`
 }
 
 // SudoMachine is one machine the password works for: its id, and who the commands run as
@@ -160,6 +163,9 @@ func (e AgentEntry) validate() error {
 		}
 		if !slices.ContainsFunc(e.Values, func(v string) bool { return v == "password" }) {
 			return fmt.Errorf("%w: a sudo password needs the item's password", ErrInvalid)
+		}
+		if e.Sudo.NoPassword && e.Type != "sudo" {
+			return fmt.Errorf("%w: only a sudo password item may have no password", ErrInvalid)
 		}
 		if err := e.Sudo.validate(); err != nil {
 			return err

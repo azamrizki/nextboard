@@ -90,6 +90,8 @@ export interface FieldDef {
   mono?: boolean;
   /** Takes the whole row of the form. */
   wide?: boolean;
+  /** A line under the field in the form. */
+  hint?: string;
 }
 
 export interface TypeSchema {
@@ -167,7 +169,7 @@ export const TYPE_SCHEMA: Record<ItemType, TypeSchema> = {
     fields: [
       { key: 'host', label: 'Server (IP or host name)', mono: true, wide: true },
       { key: 'username', label: 'User', mono: true },
-      { key: 'password', label: 'Password', kind: 'password', mono: true },
+      { key: 'password', label: 'Password', kind: 'password', mono: true, hint: 'Leave empty when sudo asks for no password there (NOPASSWD).' },
     ],
   },
 };

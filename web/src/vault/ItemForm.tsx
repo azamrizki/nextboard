@@ -115,6 +115,7 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
           onChange={set}
           revealed={revealed}
           onReveal={setRevealed}
+          hint={f.hint}
           fieldClassName="vault-span"
           actions={<Button size="sm" variant="ghost" iconOnly icon="sparkle" aria-label="Generate a password" title="Generate a password" onClick={() => setGenerate(true)} />}
         />

@@ -20,11 +20,19 @@ const sudoPassword = "CANARY-sudo-pw-7f3a"
 
 // fakeSudo is a stand-in for sudo: it checks the call the hub makes, keeps what it was given in
 // dir, reads the password from its standard input as sudo -S does (unless dir/noread exists, as
-// for a NOPASSWD rule) and runs the command.
+// for a NOPASSWD rule) and runs the command. Called with -n, it runs the command only if
+// dir/nopasswd exists, as sudo -n does for a NOPASSWD rule.
 const fakeSudo = `#!/bin/sh
 d=%DIR%
 printf '%s\n' "$@" > "$d/argv"
 env > "$d/env"
+if [ "$1" = "-n" ]; then
+  if [ "$1|$2|$3|$5|$6|$7" != "-n|-k|-u|--|/bin/sh|-c" ]; then echo "unexpected call: $*" >&2; exit 99; fi
+  if [ ! -e "$d/nopasswd" ]; then echo "sudo: a password is required" >&2; exit 1; fi
+  NB_TEST_AS=$4; export NB_TEST_AS
+  shift 5
+  exec "$@" </dev/null
+fi
 if [ "$1|$2|$3|$4|$5|$7|$8|$9" != "-S|-k|-p||-u|--|/bin/sh|-c" ]; then echo "unexpected call: $*" >&2; exit 99; fi
 if [ ! -e "$d/noread" ]; then
   IFS= read -r pw || pw=
@@ -233,6 +241,71 @@ func TestSudoRunGivesThePasswordToSudoOnly(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// A sudo password item left empty is for sudo without a password: the approval gives an empty
+// value, the hub runs sudo -n with nothing on its input, and a server that asks for a password
+// refuses the command.
+func TestSudoRunWithoutPassword(t *testing.T) {
+	h := newSudoHub(t, "session")
+	sudo := map[string]any{"machines": []any{map[string]any{"id": "local"}}, "approval": "session", "noPassword": true}
+	body := map[string]any{"name": "Sudo servers", "type": "login", "projects": []string{h.pid}, "values": []string{"username", "password"}, "sudo": sudo}
+	if st, _ := h.do("PUT", "/api/vault/agents/"+credItem, body, nil); st != 400 {
+		t.Fatalf("a login without a password: %d", st)
+	}
+	body["type"], body["values"] = "sudo", []string{"password"}
+	if st, out := h.do("PUT", "/api/vault/agents/"+credItem, body, nil); st != 200 {
+		t.Fatalf("%d %v", st, out)
+	}
+
+	// The server asks for a password: refused, and the agent is told why.
+	id := h.waits("touch ran")
+	if r := h.request(id); r["noPassword"] != true {
+		t.Fatalf("request %v", r)
+	}
+	if st := h.approve(id, "", "session"); st != 200 {
+		t.Fatal(st)
+	}
+	text, isErr := h.result(id)
+	if !isErr || !strings.Contains(text, "asks for a password") {
+		t.Fatalf("%v %s", isErr, text)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "ran")); err == nil {
+		t.Fatal("it ran")
+	}
+	if r := h.request(id); r["state"] != "failed" || r["note"] != "sudo asks for a password" {
+		t.Fatalf("request %v", r)
+	}
+	if len(h.grants()) != 0 {
+		t.Fatal("a grant that cannot work stays")
+	}
+
+	// NOPASSWD: it runs as the user asked, without input, and a grant goes on without asking.
+	if err := os.WriteFile(filepath.Join(h.sudoDir, "nopasswd"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id = h.waits(`cat > got.stdin; echo "as $NB_TEST_AS"`)
+	h.approve(id, "", "session")
+	if text, isErr := h.result(id); isErr || !strings.Contains(text, "as root") {
+		t.Fatalf("%v %s", isErr, text)
+	}
+	if got, err := os.ReadFile(filepath.Join(h.dir, "got.stdin")); err != nil || len(got) != 0 {
+		t.Fatalf("the command read %q (%v)", got, err)
+	}
+	if argv, _ := os.ReadFile(filepath.Join(h.sudoDir, "argv")); !strings.HasPrefix(string(argv), "-n\n-k\n-u\nroot\n") {
+		t.Fatalf("argv %q", argv)
+	}
+	if text, entry := h.ranAtOnce("echo again"); !strings.Contains(text, "again") || entry.Approved != "grant" {
+		t.Fatalf("%s %+v", text, entry)
+	}
+
+	// An item with a password takes no empty one.
+	h.do("DELETE", "/api/vault/grants", nil, nil)
+	h.markSudo("ask")
+	id = h.waits("echo x")
+	if st := h.approve(id, "", ""); st != 400 {
+		t.Fatalf("an empty password for an item that has one: %d", st)
+	}
 }
 
 func jsonText(v any) string {

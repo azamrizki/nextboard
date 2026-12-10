@@ -59,6 +59,8 @@ function resolve(r: CredRequest, items: VaultItem[], projectName: string, hub: H
     if (isSudo(r) && !sudoOn(item, r.machineId, hub.machines)) return { use, item, problem: `Not the sudo password of ${r.machine} any more.` };
     const v = agentValues(item).find((x) => x.name.toLowerCase() === use.value.toLowerCase());
     if (!v) return { use, item, problem: `Has no ${use.value} any more.` };
+    if (isSudo(r) && item.type === 'sudo' && !v.value) return r.noPassword ? { use, item, value: '' } : { use, item, problem: 'Its password is empty now: the agent should ask again.' };
+    if (isSudo(r) && r.noPassword) return { use, item, problem: 'It has a password now: the agent should ask again.' };
     if (v.value.length < MIN_VALUE) return { use, item, problem: `Too short to hide from the output (under ${MIN_VALUE} characters).` };
     if (isSudo(r) && /[\r\n\0]/.test(v.value)) return { use, item, problem: 'sudo takes a password of one line.' };
     return { use, item, value: v.value };
@@ -208,7 +210,15 @@ function ApproveDialog({ request: r, onClose }: { request: CredRequest; onClose:
             <div key={i} className={`vault-approve-flow ${x.problem ? 'is-problem' : ''}`}>
               <Icon name="lock" />
               <span>
-                <strong>{x.item?.name ?? x.use.name}</strong> → password → sudo on {r.machine}. The command itself gets no input and no password.
+                {r.noPassword ? (
+                  <>
+                    <strong>{x.item?.name ?? x.use.name}</strong> → no password (NOPASSWD) → sudo on {r.machine}. If sudo there asks for one, the command does not run.
+                  </>
+                ) : (
+                  <>
+                    <strong>{x.item?.name ?? x.use.name}</strong> → password → sudo on {r.machine}. The command itself gets no input and no password.
+                  </>
+                )}
                 {x.problem && <span className="vault-approve-problem"> {x.problem}</span>}
               </span>
             </div>

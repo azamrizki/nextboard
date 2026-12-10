@@ -176,7 +176,7 @@ func (s *Server) sudoRun(ctx context.Context, t remoteTarget, raw json.RawMessag
 	req := &credRequest{ID: auth.RandomID("cr_"), Kind: sudoKind, State: "waiting", SessionID: info.ID, Handle: info.Handle, AgentID: info.Agent,
 		Agent: agentName, Console: info.Name, ProjectID: t.projectID, WorkspaceID: info.WorkspaceID, MachineID: machineID, Machine: hi.Name,
 		Target: target, Cwd: cwd, Command: command, Why: why, User: user, Uses: []credUse{{Item: e.ID, Name: e.Name, Value: "password"}},
-		TimeoutMs: timeout.Milliseconds(), CreatedAt: now, done: make(chan struct{})}
+		TimeoutMs: timeout.Milliseconds(), CreatedAt: now, NoPassword: e.Sudo.NoPassword, done: make(chan struct{})}
 
 	// A grant the owner gave lets it run at once.
 	g, password, outside := s.credReqs.takeGrant(req)
@@ -393,8 +393,15 @@ func (s *Server) wireSudoGrants() {
 // it (a cached login would leave it there for the command), -p ” prints no prompt. The command
 // runs in sh with its standard input on /dev/null, so whatever sudo left of the input is not its
 // to read, and it stands in an argument, never in the script's text.
-func sudoScript(user, command string) string {
-	return "exec " + machine.Quote(sudoProgram) + " -S -k -p '' -u " + machine.Quote(user) + " -- /bin/sh -c " +
+//
+// With no password (an item for NOPASSWD sudo), -n makes sudo refuse at once where it would ask
+// for one, and -k keeps a cached login from passing for NOPASSWD.
+func sudoScript(user, command string, noPassword bool) string {
+	flags := " -S -k -p '' -u "
+	if noPassword {
+		flags = " -n -k -u "
+	}
+	return "exec " + machine.Quote(sudoProgram) + flags + machine.Quote(user) + " -- /bin/sh -c " +
 		machine.Quote(`exec </dev/null; eval "$1"`) + " nb " + machine.Quote(command)
 }
 
@@ -409,6 +416,8 @@ func sudoRefusal(res *machine.ExecResult) string {
 		return "wrong"
 	case strings.Contains(errOut, "is not in the sudoers file"), strings.Contains(errOut, "is not allowed to run sudo"):
 		return "not allowed"
+	case strings.Contains(errOut, "a password is required"):
+		return "password required"
 	}
 	return ""
 }
@@ -421,11 +430,15 @@ func (s *Server) sudoExecute(r credRequest, password string) {
 		return
 	}
 	timeout := time.Duration(r.TimeoutMs) * time.Millisecond
-	stdin := []byte(password + "\n")
+	noPassword := password == ""
+	var stdin []byte
+	if !noPassword {
+		stdin = []byte(password + "\n")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+15*time.Second)
 	defer cancel()
 	start := time.Now()
-	res, err := machine.Exec(ctx, host, machine.ExecSpec{Cwd: r.Cwd, Script: sudoScript(r.User, r.Command), Stdin: stdin, Timeout: timeout, MaxOutput: credOutputMax})
+	res, err := machine.Exec(ctx, host, machine.ExecSpec{Cwd: r.Cwd, Script: sudoScript(r.User, r.Command, noPassword), Stdin: stdin, Timeout: timeout, MaxOutput: credOutputMax})
 	clear(stdin)
 	took := time.Since(start).Milliseconds()
 	if err != nil {
@@ -439,6 +452,11 @@ func (s *Server) sudoExecute(r credRequest, password string) {
 		s.sudoDropGrants(func(g *sudoGrant) bool { return g.Item == r.Uses[0].Item && g.MachineID == r.MachineID })
 		s.credEnd(r.ID, "running", "failed", fmt.Sprintf("sudo on %s did not take the password of %q: the command did not run. Tell the owner the vault item may not hold the sudo password of that machine's user.", r.Machine, r.Uses[0].Name), true,
 			func(x *credRequest) { x.ExitCode, x.DurationMs, x.Note = &code, took, "wrong sudo password" })
+		return
+	case "password required":
+		s.sudoDropGrants(func(g *sudoGrant) bool { return g.Item == r.Uses[0].Item && g.MachineID == r.MachineID })
+		s.credEnd(r.ID, "running", "failed", fmt.Sprintf("sudo on %s asks for a password, but the vault item %q has none (it is for sudo without a password, NOPASSWD): the command did not run. Tell the owner to put the sudo password in that item, or to allow the user sudo without a password on that machine.", r.Machine, r.Uses[0].Name), true,
+			func(x *credRequest) { x.ExitCode, x.DurationMs, x.Note = &code, took, "sudo asks for a password" })
 		return
 	case "not allowed":
 		s.credEnd(r.ID, "running", "failed", fmt.Sprintf("The user on %s may not use sudo: the command did not run. Tell the owner.", r.Machine), true,

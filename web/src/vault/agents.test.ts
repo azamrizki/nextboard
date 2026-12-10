@@ -151,4 +151,16 @@ describe('a sudo password item', () => {
     const picked = sudoItem('203.0.113.10', 'deploy', { agents: { projects: ['p_other'], sudo: { machines: [], approval: 'session' } } });
     expect(agentEntryFor(picked, undefined, undefined, hub)?.projects).toEqual(['p_other']);
   });
+
+  it('left without a password, is for sudo that asks for none (NOPASSWD)', () => {
+    const it = sudoItem('203.0.113.10', 'deploy', { values: { host: '203.0.113.10', username: 'deploy', password: '' } });
+    expect(agentValues(it)).toEqual([{ name: 'password', value: '' }]);
+    const e = agentEntryFor(it, undefined, undefined, hub);
+    expect(e?.values).toEqual(['password']);
+    expect(e?.sudo).toEqual({ machines: [{ id: 'm_prod', user: 'deploy' }], approval: 'ask', noPassword: true });
+    expect(sameEntry(e!, agentEntryFor(sudoItem('203.0.113.10'), undefined, undefined, hub)!)).toBe(false);
+    expect(agentEntryFor(sudoItem('203.0.113.10'), undefined, undefined, hub)?.sudo?.noPassword).toBeUndefined();
+    // a login without a password is no sudo password
+    expect(agentEntryFor(login({ agents: { projects: ['p_a'], sudo: { machines: [{ id: 'local', user: '' }], approval: 'ask' } }, values: { username: 'x', password: '' } }))?.sudo).toBeUndefined();
+  });
 });

@@ -40,9 +40,9 @@ export function agentValues(it: VaultItem): AgentValue[] {
     add('username', v.username);
     add('password', v.password);
   } else if (it.type === 'sudo') {
-    // only for sudo_run: never its server or user as a value, nor a custom field
-    add('password', v.password);
-    return out;
+    // only for sudo_run: never its server or user as a value, nor a custom field; left empty, it is
+    // for sudo that asks for no password (NOPASSWD)
+    return [{ name: 'password', value: v.password ?? '' }];
   } else if (it.type === 'note') add('note', it.notes);
   else if (it.type === 'ssh') {
     add('privateKey', v.privateKey);
@@ -57,6 +57,8 @@ export interface AgentSudo {
   machines: { id: string; user?: string }[];
   approval: SudoApproval;
   patterns?: string[];
+  /** A sudo password item left empty: sudo asks for no password there (NOPASSWD). */
+  noPassword?: boolean;
 }
 
 export interface AgentEntry {
@@ -109,7 +111,7 @@ export function sharedWith(it: VaultItem, projectId: string, hub?: HubView): boo
 /** The sudo part of an item's entry: a login with a password, on machines the hub knows; or a sudo password, on its server. */
 export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>, hub?: HubView): AgentSudo | undefined {
   const s = it.agents?.sudo;
-  if (!s || (it.type !== 'login' && it.type !== 'sudo') || !it.values.password) return undefined;
+  if (!s || (it.type !== 'login' && it.type !== 'sudo') || (it.type === 'login' && !it.values.password)) return undefined;
   const user = (it.values.username ?? '').trim();
   const picked = it.type === 'sudo' ? (hub ? sudoMachines(it, hub.machines).map((m) => ({ id: m.id, user })) : []) : s.machines;
   const machines = picked
@@ -118,7 +120,7 @@ export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>, hub?: H
     .map((m) => (m.user && SUDO_USER.test(m.user) ? { id: m.id, user: m.user } : { id: m.id }));
   if (!machines.length) return undefined;
   const patterns = (s.patterns ?? []).map((p) => p.replace(new RegExp(CONTROL.source, 'g'), ' ').trim().slice(0, 200).trim()).filter(Boolean).slice(0, 32);
-  return { machines, approval: s.approval, ...(patterns.length ? { patterns } : {}) };
+  return { machines, approval: s.approval, ...(patterns.length ? { patterns } : {}), ...(it.type === 'sudo' && !it.values.password ? { noPassword: true } : {}) };
 }
 
 /**
@@ -141,7 +143,7 @@ export function agentEntryFor(it: VaultItem, known?: Set<string>, knownMachines?
   return { id: it.id, name, type: it.type, projects, values, ...(sudo ? { sudo } : {}) };
 }
 
-const sudoKey = (s: AgentSudo | undefined) => (s ? JSON.stringify([s.machines.map((m) => [m.id, m.user ?? '']), s.approval, s.patterns ?? []]) : '');
+const sudoKey = (s: AgentSudo | undefined) => (s ? JSON.stringify([s.machines.map((m) => [m.id, m.user ?? '']), s.approval, s.patterns ?? [], !!s.noPassword]) : '');
 
 export const sameEntry = (a: AgentEntry | undefined, b: AgentEntry | null) =>
   !!a &&
@@ -232,6 +234,8 @@ export interface CredRequest {
   grant?: string;
   /** A grant would have let it run, but the command matched none of its patterns. */
   outside?: boolean;
+  /** sudo: the item has no password (NOPASSWD); the approval gives an empty one. */
+  noPassword?: boolean;
   /** How many times a value showed up in the output, hidden before the agent read it. */
   masked?: number;
 }

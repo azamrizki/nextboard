@@ -200,6 +200,11 @@ function SudoServerShare({ item, onChange, error }: { item: VaultItem; onChange:
               ))}
             </div>
           )}
+          {!item.values.password && (
+            <p className="vault-note" role="note">
+              No password: for sudo that asks for none on this server (NOPASSWD). The hub runs sudo -n, and if sudo there does ask for a password, the command does not run.
+            </p>
+          )}
           <SudoRules sudo={sudo} onChange={(next) => set({ sudo: { ...sudo, ...next, ...(next.patterns && !next.patterns.length ? { patterns: undefined } : {}) } })} />
         </div>
       )}

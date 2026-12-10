@@ -112,6 +112,8 @@ type credRequest struct {
 	Grant    string `json:"grant,omitempty"`
 	// Outside: a grant would have let it run, but the command matches none of its patterns.
 	Outside bool `json:"outside,omitempty"`
+	// NoPassword: sudo of an item without a password (NOPASSWD): the approval gives an empty one.
+	NoPassword bool `json:"noPassword,omitempty"`
 	// Masked: how many times the output had a value, hidden before the agent read it.
 	Masked int `json:"masked,omitempty"`
 
@@ -539,6 +541,7 @@ func (s *Server) credApprove(id string, values []string, by, scope string) (cred
 	}
 	for i, v := range values {
 		switch {
+		case r.Kind == sudoKind && r.NoPassword && v == "":
 		case len(v) < vault.MinCensored:
 			s.credReqs.mu.Unlock()
 			return credRequest{}, fmt.Errorf("%w: %s is too short to hide in the output (at least %d characters)", errCredBad, r.Uses[i].Value, vault.MinCensored)

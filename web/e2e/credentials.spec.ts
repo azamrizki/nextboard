@@ -204,9 +204,12 @@ test('a sudo password item: its server found among the machines, for sudo_run on
   await form.getByRole('radio', { name: 'Sudo', exact: true }).click();
   await form.getByLabel('Name', { exact: true }).fill(`Sudo ${p.name}`);
   await form.getByLabel('User', { exact: true }).fill('me');
-  await form.getByLabel('Password', { exact: true }).fill(`sudo-CANARY-${p.id}`);
-  // shared from the start; an address no machine has matches nothing
+  // shared from the start; left without a password, it is for NOPASSWD sudo
   await expect(form.getByLabel('Agents may use it for sudo')).toBeChecked();
+  await expect(form.getByRole('note').filter({ hasText: 'NOPASSWD' })).toBeVisible();
+  await form.getByLabel('Password', { exact: true }).fill(`sudo-CANARY-${p.id}`);
+  await expect(form.getByRole('note').filter({ hasText: 'NOPASSWD' })).toBeHidden();
+  // an address no machine has matches nothing
   await form.getByLabel('Server (IP or host name)').fill('198.51.100.7');
   await expect(form.getByRole('status')).toContainText('No machine in NextBoard is at this address');
   await form.getByLabel('Server (IP or host name)').fill('localhost');
