@@ -612,6 +612,8 @@ The `settings.notifications` filter is applied on the hub (the event is not sent
 |---|---|---|
 | GET | `/api/attention?since=<seq>&limit=50` | `{"bootId":"b_…","seq":1042,"items":[Attention…],"needsYou":[{"sessionId","handle","since"}]}`. A ring of 200 in memory; `bootId` changes when the hub restarts (the client drops the old `since`) |
 
+**The bell** (header, every layout; a sheet on a phone or an upright tablet): **Waiting for you** lists the agents' credential, sudo and database requests still `waiting` (`GET /api/vault/requests`, `GET /api/db-requests`), each opening the dialog that approves it, and its badge counts them; **Recent** lists the last 50 attentions of this ring, newest first, a click doing what the toast's Show did, with a dot for those this browser has not seen (`localStorage` `nb.notify.seen` = `<bootId>:<seq>`). A NextCode chat shows the requests of its own console as cards too (Review and allow… opens the dialog, Deny ends it), so a missed toast or pill loses nothing while the request waits.
+
 `/api/events` accepts `?topics=attention,session,…` (a list of the wanted `type`s; the snapshot is filtered too) so the Android service saves data.
 
 - **Android:** opt-in "Notify me when an agent needs me" → a foreground service (a permanent "Watching N agents" notification) that holds the WS `/api/events?topics=attention,session`, reconnect backoff 1–30 s, and on reconnecting calls `/api/attention?since=`. A local notification per session (tag = sessionId, replaced when the state changes, removed when it leaves `needsYou`); tap → opens that session's terminal. Asks for the battery optimization exemption as an opt-in. No FCM / cloud push.

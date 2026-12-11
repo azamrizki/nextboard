@@ -9,8 +9,12 @@
 #   "rich"       writes a Markdown file and reads a picture in its folder, gets a screenshot from
 #                a tool, and answers with a shell block, a path, a dev server, a diagram and a picture
 #   anything     streams "Done: <text>" in two parts
-# Its arguments go to .fake-nextcode-argv.log in its folder, one start per line.
+# Its arguments go to .fake-nextcode-argv.log in its folder, one start per line, and its token to
+# .nb-e2e-console (hub.tools).
 printf '%s\n' "$*" >> .fake-nextcode-argv.log
+# its token and the hub's hook address, for the tests that call the hub's tools as this console
+hook=${NB_HOOK_URL:-$(printf '%s' "$*" | sed -n 's/.*"url":"\([^"]*\)\/nb\/mcp\/.*/\1\/nb\/hook/p')}
+[ -n "$NB_TOKEN" ] && printf '%s\n%s\n' "$NB_TOKEN" "$hook" > .nb-e2e-console
 sid=-; prev=
 for a in "$@"; do
   case "$prev" in --session-id|--resume) sid=$a;; esac

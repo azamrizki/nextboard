@@ -22,6 +22,7 @@ import { ASK_TOOL, AskedShown, ChatAccount, ChildItems, ChildStreams, ItemView, 
 import { groupItems, groupStreams, type Stream } from './reducer';
 import { ModelMenu } from './ModelMenu';
 import { RequestCard } from './RequestCard';
+import { WaitingCards } from './WaitingCards';
 import { RichScope } from './RichScope';
 import { currentSubAgents, type SubAgentInfo } from './subagents';
 import { ChatRequests, SubAgentBadge, SubAgentFocus, SubAgentTray, useTick } from './SubAgents';
@@ -344,6 +345,7 @@ function ChatView({ sessionId, variant, chat, focusTick, className = '' }: NextC
               {state.requests.map((r) => (
                 <RequestCard key={r.id} req={r} act={act} compact={compact} stacked={variant === 'phone'} />
               ))}
+              <WaitingCards sessionId={sessionId} stacked={variant === 'phone'} />
             </div>
           </div>
           {away && (

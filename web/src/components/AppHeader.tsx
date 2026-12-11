@@ -1,7 +1,8 @@
 // The app's header, one per layout (DESIGN.md §3.4).
 //
 //   desktop  floating glass bar: brand + hub chip, navigation, usage, needs-you and live chips,
-//            connection, then the vault key, Settings, theme, the build label (About) and Log out
+//            connection, then the notifications bell, the vault key, Settings, theme, the build
+//            label (About) and Log out
 //   tablet   the same bar on one row, with the vault key and the build label, and Settings,
 //            theme, About and Log out (and, inside a project, the other pages) in a "…" menu
 //   phone    a bar along the top edge, one row, and outside a project a tab bar along the bottom;
@@ -29,6 +30,7 @@ import { Icon, type IconName } from './Icon';
 import { LiveChip } from './LiveChip';
 import { MoreMenu, type Moved } from './MoreMenu';
 import { NeedsYouChip } from './NeedsYouChip';
+import { NotificationsButton } from './NotificationsButton';
 import { PhoneSwitcher, ProjectSwitcher, WorkspaceTabs } from './ProjectBar';
 import { TabBar } from './TabBar';
 import { memoryLinkIntent } from '../memory/preload';
@@ -133,6 +135,7 @@ function PhoneHeader({ project, workspaceId }: AppHeaderProps) {
           <AssistantButton compact />
           <NeedsYouChip />
           <LiveChip />
+          <NotificationsButton />
           <MoreMenu project={project} moved={PHONE_MOVED} />
         </div>
       </header>
@@ -215,6 +218,7 @@ export function AppHeader({ project, workspaceId }: AppHeaderProps) {
         <LiveChip />
         <ConnStatus />
         <div className="header-actions">
+          <NotificationsButton />
           {!narrow && <VaultButton />}
           {desktop ? (
             <>

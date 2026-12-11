@@ -12,11 +12,12 @@ import { Icon } from '../components/Icon';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { Modal } from '../components/Modal';
 import { toast } from '../components/Toast';
-import { store, useMachines, useProject, useProjects } from '../store';
+import { useMachines, useProject, useProjects } from '../store';
 import { agentApi, agentValues, grantScopes, onOpenCredentialRequest, sharedWith, sudoOn, type CredRequest, type CredUse, type GrantScope, type HubView } from './agents';
 import { ResetDialog } from './Dialogs';
 import { VaultGate } from './Gate';
 import type { VaultItem } from './model';
+import { useCredRequests } from './requests';
 import { touchVault, useVault } from './store';
 
 /** The shortest value the hub can hide from the output (vault.MinCensored). */
@@ -272,27 +273,10 @@ function ApproveDialog({ request: r, onClose }: { request: CredRequest; onClose:
 
 /** Mounted once while logged in: the pill and, when asked for, the dialog. */
 export function CredentialRequests() {
-  const [items, setItems] = useState<CredRequest[]>([]);
+  const items = useCredRequests();
   const [open, setOpen] = useState<string | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      agentApi
-        .requests()
-        .then((res) => alive && setItems(res.items ?? []))
-        .catch(() => undefined);
-    void load();
-    const off = store.onEvent((ev) => {
-      if (ev.type === 'credentialRequest' || ev.type === 'snapshot') void load();
-    });
-    const offOpen = onOpenCredentialRequest((id) => setOpen(id ?? ''));
-    return () => {
-      alive = false;
-      off();
-      offOpen();
-    };
-  }, []);
+  useEffect(() => onOpenCredentialRequest((id) => setOpen(id ?? '')), []);
 
   const waiting = items.filter((r) => r.state === 'waiting');
   // '' is "the oldest one waiting"; a request that ended stays open with what became of it.

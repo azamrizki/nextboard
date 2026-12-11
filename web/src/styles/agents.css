@@ -1405,3 +1405,161 @@ textarea.control.textarea-sm {
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
+
+/* =========================================================================
+   Notifications: the header's bell and its panel (components/NotificationsButton.tsx)
+   ========================================================================= */
+
+.notify-button {
+  position: relative;
+}
+.notify-button.is-waiting {
+  color: var(--c-warning);
+}
+.notify-badge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--c-warning);
+  color: var(--text-on-warning);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  line-height: 16px;
+  text-align: center;
+}
+.notify-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-danger);
+}
+.notify-popover {
+  padding: var(--s-2);
+}
+.notify-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.notify-title {
+  margin: var(--s-1) var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.notify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.notify-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notify-row:hover,
+.notify-row:focus-visible {
+  background: var(--surface-hover);
+}
+.notify-row > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+.notify-row.is-waiting {
+  background: var(--tint-warning-bg);
+}
+.notify-row.is-waiting > svg {
+  color: var(--c-warning);
+}
+.notify-row.is-new .notify-head::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: var(--s-2);
+  border-radius: 50%;
+  background: var(--c-danger);
+  vertical-align: middle;
+}
+.notify-row > svg.tone-danger {
+  color: var(--c-danger);
+}
+.notify-row > svg.tone-success {
+  color: var(--c-success);
+}
+.notify-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.notify-head {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.notify-body {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.notify-detail {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.notify-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.notify-go {
+  flex: none;
+  align-self: center;
+  color: var(--c-warning);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.notify-none {
+  margin: 0 var(--s-2) var(--s-2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.notify-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) var(--s-2) var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.notify-settings:hover {
+  color: var(--text);
+}
+.notify-settings svg {
+  width: 14px;
+  height: 14px;
+}

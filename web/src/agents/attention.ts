@@ -81,7 +81,7 @@ const KIND_TOAST = {
 } as const;
 
 /** Show what the attention is about. */
-const showTarget = (a: Attention) =>
+export const showTarget = (a: Attention) =>
   a.kind === 'credential'
     ? openCredentialRequest()
     : a.kind === 'database'

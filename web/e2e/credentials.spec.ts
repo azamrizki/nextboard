@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test, type Hub } from './hub';
 import { openVault } from './vault';
@@ -252,4 +253,72 @@ test('a folder is deleted from its own menu in the list, its items kept', async 
   await page.getByRole('menuitem', { name: 'Delete folder…' }).click();
   await page.getByRole('button', { name: 'Delete folder' }).click();
   await expect(nav.getByRole('button', { name, exact: true })).toBeHidden();
+});
+
+// A sudo request waits in the console's own chat and under the header's bell, not only in the
+// pill: missed there, it can still be reviewed or denied while it waits.
+test('a waiting sudo request shows in the chat and under the bell', async ({ page, hub }, info) => {
+  test.skip(info.project.name !== 'light' && info.project.name !== 'dark', 'desktop');
+  test.setTimeout(120_000);
+  await hub.call('PATCH', '/api/settings', { agents: { paths: { local: { claude: fileURLToPath(new URL('./fake-nextcode.sh', import.meta.url)) } } } });
+  const p = await hub.project('Sudo chat');
+  await page.goto('/');
+  await page.locator('.vault-button').click();
+  await openVault(page);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const form = page.locator('#vault-item-form');
+  await form.getByRole('radio', { name: 'Sudo', exact: true }).click();
+  await form.getByLabel('Name', { exact: true }).fill(`Sudo ${p.name}`);
+  await form.getByLabel('Server (IP or host name)').fill('localhost');
+  await form.getByLabel('User', { exact: true }).fill('me');
+  await form.getByLabel('No password (NOPASSWD)').check();
+  await form.getByRole('radio', { name: 'Only these projects' }).click();
+  await form.getByRole('group', { name: 'Projects whose agents may use it' }).getByLabel(p.name).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => ((await hub.call('GET', '/api/vault/agents')).items as { projects: string[] }[]).some((e) => e.projects.includes(p.id))).toBe(true);
+
+  const s = await hub.call('POST', '/api/sessions', { agent: 'nextcode', workspaceId: p.wid });
+  try {
+    await expect.poll(async () => (await hub.call('GET', `/api/sessions/${s.id}`)).agentState, { timeout: 20_000 }).toBe('ready');
+    // its CLI starts with the first message
+    await page.goto(`/p/${p.id}/w/${p.wid}`);
+    const card = page.locator('.react-flow__node', { has: page.locator('.nc-chat') });
+    const input = card.getByRole('combobox', { name: `Message to @${s.handle}` });
+    await input.fill('hello');
+    await input.press('Enter');
+    await expect(card.getByText('Done: hello')).toBeVisible({ timeout: 15_000 });
+    const call = await hub.tools(s.id, p.path);
+    const pending = call('sudo_run', { command: 'id -u', why: 'check who runs it' });
+
+    // in the chat
+    const ask = card.locator('.nc-ask-hub');
+    await expect(ask).toContainText('asks to run a command as root', { timeout: 20_000 });
+    await expect(ask.locator('.nc-cmd')).toHaveText('id -u');
+    await expect(ask).toContainText('check who runs it');
+
+    // under the bell: Review opens the dialog that approves it
+    const bell = page.getByRole('button', { name: 'Notifications: 1 waiting for you' });
+    await bell.click();
+    const panel = page.getByRole('dialog', { name: 'Notifications' });
+    const row = panel.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /asks to run a command as root/ });
+    await expect(row).toContainText('id -u');
+    await row.click();
+    const dialog = page.getByRole('dialog', { name: /asks to run a command as root/ });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // Review in the chat opens it too; Deny there ends it
+    await ask.getByRole('button', { name: 'Review and allow…' }).click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await ask.getByRole('button', { name: 'Deny' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Notifications', exact: true }).or(page.getByRole('button', { name: /^Notifications: \d+ new$/ }))).toBeVisible();
+    expect((await pending).text).toMatch(/denied|waiting/i);
+  } finally {
+    await hub.call('DELETE', `/api/sessions/${s.id}`).catch(() => undefined);
+  }
 });
