@@ -84,17 +84,26 @@ export function hostKey(h: string): string {
   return s;
 }
 
+/** Every name a machine is known by: its host, SSH alias and name, and the addresses the hub found (the IP its alias stands for or its connection reached; This PC's IPs). */
+export function machineHosts(m: Machine): string[] {
+  return [m.host, m.sshConfigHost, m.name, ...(m.addresses ?? [])].filter(Boolean).map(hostKey);
+}
+
+/** Who a machine logs in as: set on it, or what its SSH alias says. */
+export const machineUser = (m: Machine) => m.user || m.loginUser || '';
+
 /**
  * The machines a sudo password item is the password of: those reached at its server's address
- * (or SSH alias, or name) as its user. This PC for localhost.
+ * (IP, SSH alias or name) as its user. This PC for localhost or one of its own IPs.
  */
 export function sudoMachines(it: VaultItem, machines: Machine[]): Machine[] {
   const host = hostKey(it.values.host ?? '');
   const user = (it.values.username ?? '').trim();
   if (it.type !== 'sudo' || !host) return [];
   return machines.filter((m) => {
-    if (m.kind === 'local') return LOOPBACK.has(host);
-    return [m.host, m.sshConfigHost, m.name].some((x) => x && hostKey(x) === host) && (!user || !m.user || m.user === user);
+    if (m.kind === 'local') return LOOPBACK.has(host) || (m.addresses ?? []).some((a) => hostKey(a) === host);
+    const login = machineUser(m);
+    return machineHosts(m).includes(host) && (!user || !login || login === user);
   });
 }
 

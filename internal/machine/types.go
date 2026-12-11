@@ -147,6 +147,12 @@ type Info struct {
 	Probe            *ProbeResult `json:"probe"`
 	SessionCount     int          `json:"sessionCount"`
 	ArchivedAt       *time.Time   `json:"archivedAt,omitempty"`
+	// Addresses: the host names and IPs it is known by (its host, what its SSH alias stands for,
+	// the IP its connection reached; This PC: its host name and interface IPs), lower case.
+	Addresses []string `json:"addresses,omitempty"`
+	// LoginUser: who it logs in as (the SSH alias's User when none is set here; This PC: the
+	// hub's user). Empty for an alias before its first connection when it sets none.
+	LoginUser string `json:"loginUser,omitempty"`
 	// HookForward is the reverse port-forward used as the HTTP fallback
 	// for agent hooks (SSH only; nil when not requested).
 	HookForward *HookForward `json:"hookForward,omitempty"`

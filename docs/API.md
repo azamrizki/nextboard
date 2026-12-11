@@ -211,6 +211,8 @@ Several hubs on one machine (README, Several instances on one machine): each **i
     "probedAt": "…"
   },
   "sessionCount": 2,
+  "addresses": ["10.0.0.5"],     // host names and IPs it is known by, lower case: its host, what its SSH alias's HostName is, the IP its connection reached (not through a jump host); This PC: its host name and interface IPs (no loopback)
+  "loginUser": "alice",          // who it logs in as: user, else the SSH alias's User (else the hub's user); This PC: the hub's user
   "archivedAt": "…"              // only while archived
 }
 // SSHConfigHost

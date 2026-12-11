@@ -163,6 +163,7 @@ func (l *Local) Info() Info {
 	return Info{
 		ID: c.ID, Name: c.Name, Kind: c.Kind, Port: 0,
 		PersistMode: "", Status: StatusLocal, Probe: c.Probe,
+		Addresses: localAddresses(), LoginUser: currentUser(),
 	}
 }
 

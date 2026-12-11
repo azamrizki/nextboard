@@ -325,6 +325,10 @@ export interface Machine {
   needsAuth?: MachineAuthNeed | null;
   probe: Probe | null;
   sessionCount: number;
+  /** Host names and IPs the hub knows it by (docs/API.md Machines), lower case. */
+  addresses?: string[];
+  /** Who it logs in as, its SSH alias's User included; This PC: the hub's user. */
+  loginUser?: string;
   /** Set while archived (RFC 3339): not connected, not probed, absent from pickers (docs/API.md Machines). */
   archivedAt?: string;
 }

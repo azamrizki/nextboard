@@ -7,7 +7,7 @@ import { Button } from '../components/Button';
 import { Checkbox, SegmentedControl } from '../components/form';
 import { Icon } from '../components/Icon';
 import { useMachines, useProjects } from '../store';
-import { agentValues, hostKey, projectsOn, sudoMachines } from './agents';
+import { agentValues, hostKey, machineHosts, machineUser, projectsOn, sudoMachines } from './agents';
 import type { AgentShare, SudoApproval, SudoShare, VaultItem } from './model';
 
 const APPROVALS: { value: SudoApproval; label: string; title: string }[] = [
@@ -141,7 +141,7 @@ function SudoServerShare({ item, onChange, error }: { item: VaultItem; onChange:
   const host = hostKey(item.values.host ?? '');
   const user = (item.values.username ?? '').trim();
   const matched = useMemo(() => sudoMachines(item, machines), [item, machines]);
-  const otherUser = host && !matched.length ? machines.filter((m) => m.kind !== 'local' && [m.host, m.sshConfigHost, m.name].some((x) => x && hostKey(x) === host)) : [];
+  const otherUser = host && !matched.length ? machines.filter((m) => m.kind !== 'local' && machineHosts(m).includes(host)) : [];
   const onServer = useMemo(() => new Set(projectsOn(new Set(matched.map((m) => m.id)), projects)), [matched, projects]);
   const sudo: SudoShare = share?.sudo ?? { machines: [], approval: 'ask' };
   const picked = new Set(share?.projects ?? []);
@@ -167,7 +167,7 @@ function SudoServerShare({ item, onChange, error }: { item: VaultItem; onChange:
                     <Icon name="check" />
                     <span className="vault-sudo-who">
                       {m.name}
-                      <small>{m.kind === 'local' ? 'this computer' : `${m.user || user}@${m.host || m.sshConfigHost}`}</small>
+                      <small>{m.kind === 'local' ? 'this computer' : `${machineUser(m) || user}@${m.host || m.sshConfigHost}${hostKey(m.host || m.sshConfigHost) === host ? '' : ` (${host})`}`}</small>
                     </span>
                   </span>
                 </li>
@@ -176,7 +176,7 @@ function SudoServerShare({ item, onChange, error }: { item: VaultItem; onChange:
           ) : (
             <p className="vault-note vault-sudo-miss" role="status">
               {otherUser.length
-                ? `${otherUser.map((m) => m.name).join(', ')} is at this address, but logs in as ${otherUser.map((m) => m.user || 'another user').join(', ')}, not ${user || 'this user'}: sudo asks for the password of the user who logs in.`
+                ? `${otherUser.map((m) => m.name).join(', ')} is at this address, but logs in as ${otherUser.map((m) => machineUser(m) || 'another user').join(', ')}, not ${user || 'this user'}: sudo asks for the password of the user who logs in.`
                 : 'No machine in NextBoard is at this address yet. Add the server in Machines (as this user), and its consoles can use it.'}
             </p>
           )}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,6 +78,11 @@ type SSH struct {
 	downSince   time.Time
 	attempts    int
 	link        linkStats
+	// reached and loginUser: where and as whom it was reached (Info.Addresses, Info.LoginUser);
+	// before a connection, what its config resolves to.
+	reached   []string
+	loginUser string
+	resolved  bool
 
 	sftpMu sync.Mutex // serialises SFTP client creation
 	sftp   sftpState  // guarded by mu
@@ -221,6 +227,11 @@ func (m *SSH) Info() Info {
 	if in.Port == 0 && c.SSHConfigHost == "" {
 		in.Port = 22
 	}
+	if !m.resolved {
+		t := resolveConfig(c)
+		m.reached, m.loginUser, m.resolved = sshAddresses(c, t, nil, true), t.user, true
+	}
+	in.Addresses, in.LoginUser = slices.Clone(m.reached), m.loginUser
 	return in
 }
 
@@ -311,6 +322,7 @@ func (m *SSH) Connect(ctx context.Context) error {
 	m.gen++
 	gen := m.gen
 	m.client, m.jumps = client, jumps
+	m.reached, m.loginUser, m.resolved = sshAddresses(cfg, resolveConfig(cfg), client.RemoteAddr(), len(jumps) > 0), client.User(), true
 	m.pending, m.mismatch, m.needAuth = nil, false, nil
 	m.status, m.errMsg = StatusConnected, ""
 	needProbe := m.cfg.Probe == nil

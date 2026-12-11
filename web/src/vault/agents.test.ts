@@ -132,6 +132,16 @@ describe('a sudo password item', () => {
     expect(sudoMachines(sudoItem('198.51.100.7'), machines)).toEqual([]);
   });
 
+  it('is found by the IP the hub knows a machine by, and the user its SSH alias logs in as', () => {
+    const alias = machine('m_alias2', 'ssh', '', '', { sshConfigHost: 'db-1', addresses: ['192.0.2.20'], loginUser: 'ops' });
+    const here = machine('local', 'local', '', '', { addresses: ['192.168.1.5', 'mypc'] });
+    const list = [here, alias];
+    expect(sudoMachines(sudoItem('192.0.2.20', 'ops'), list).map((m) => m.id)).toEqual(['m_alias2']);
+    expect(sudoMachines(sudoItem('192.0.2.20', 'root'), list)).toEqual([]);
+    expect(sudoMachines(sudoItem('192.168.1.5'), list).map((m) => m.id)).toEqual(['local']);
+    expect(sudoMachines(sudoItem('MyPC'), list).map((m) => m.id)).toEqual(['local']);
+  });
+
   it('is shared by default with every project on its server, and gives only its password', () => {
     const it = sudoItem('203.0.113.10');
     expect(it.agents).toEqual({ projects: [], onServer: true, sudo: { machines: [], approval: 'ask' } });
