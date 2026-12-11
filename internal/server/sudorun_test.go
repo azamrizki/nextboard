@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/azamrizki/nextboard/internal/agent"
+	"github.com/azamrizki/nextboard/internal/session"
 	"github.com/azamrizki/nextboard/internal/vault"
 )
 
@@ -492,5 +495,108 @@ func TestHubBashRefusesSudo(t *testing.T) {
 	}
 	if text, isErr := call("echo grep sudo"); isErr || !strings.Contains(text, "grep sudo") {
 		t.Fatalf("%v %s", isErr, text)
+	}
+}
+
+// A console at a project's root works on This PC, its parts on servers: an item for the machine of
+// a part gives it sudo_run, which runs there, in that part's folder.
+func TestSudoForAPartOnAnotherMachine(t *testing.T) {
+	h := newSudoHub(t, "ask") // the sudo password of This PC, for agents of h.pid
+	tgt := remoteTarget{projectID: h.pid, root: true, parts: []partTarget{
+		{id: "pt_web", name: "web", machineID: "m_other", cwd: "/srv/web"},
+		{id: "pt_api", name: "api", machineID: "local", cwd: h.dir},
+	}}
+	if !h.srv.hasSudo(tgt, session.Spec{ProjectID: h.pid, MachineID: "m_root"}) {
+		t.Fatal("a part's machine has sudo, yet no sudo_run")
+	}
+	if h.srv.hasSudo(remoteTarget{projectID: h.pid}, session.Spec{ProjectID: h.pid, MachineID: "m_root"}) {
+		t.Fatal("sudo_run with no machine of its own")
+	}
+	p, msg := h.srv.sudoWhere(tgt, "", "m_root", "/root-folder")
+	if msg != "" || p.part != "api" || p.machineID != "local" || p.cwd != h.dir {
+		t.Fatalf("no part named: %+v %q", p, msg)
+	}
+	if p, msg := h.srv.sudoWhere(tgt, "API", "m_root", "/root-folder"); msg != "" || p.part != "api" {
+		t.Fatalf("named: %+v %q", p, msg)
+	}
+	if _, msg := h.srv.sudoWhere(tgt, "web", "m_root", "/root-folder"); !strings.Contains(msg, "machine of web") {
+		t.Fatal(msg)
+	}
+	if _, msg := h.srv.sudoWhere(tgt, "gone", "m_root", "/root-folder"); !strings.Contains(msg, `no part "gone"`) {
+		t.Fatal(msg)
+	}
+	// its own machine first, when that has it
+	if p, msg := h.srv.sudoWhere(tgt, "", "local", "/here"); msg != "" || p.part != "" || p.cwd != "/here" {
+		t.Fatalf("own: %+v %q", p, msg)
+	}
+	props := tgt.sudoTool()["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	if _, ok := props["part"]; !ok {
+		t.Fatalf("no part argument: %v", props)
+	}
+	if _, ok := sudoToolDef["inputSchema"].(map[string]any)["properties"].(map[string]any)["part"]; ok {
+		t.Fatal("the shared definition was changed")
+	}
+}
+
+// A console's event stream says when its tools change, so a running session gets sudo_run as
+// soon as the owner shares a sudo password, without a new session.
+func TestToolsChangedReachARunningConsole(t *testing.T) {
+	prev := toolsCheckEvery
+	toolsCheckEvery = 50 * time.Millisecond
+	t.Cleanup(func() { toolsCheckEvery = prev })
+	c := newCredHub(t)
+	init := c.rpc(c.console, c.token, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	if jsonText(init["result"].(map[string]any)["capabilities"]) != `{"tools":{"listChanged":true}}` {
+		t.Fatalf("initialize %v", init)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(c.srv.hookURL, "/nb/hook")+"/nb/mcp/"+c.console, nil)
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("stream %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	if names := c.toolNames(c.console, c.token); strings.Contains(names, "sudo_run") {
+		t.Fatal(names)
+	}
+	body := map[string]any{"name": "Sudo servers", "type": "login", "projects": []string{c.pid}, "values": []string{"username", "password"},
+		"sudo": map[string]any{"machines": []any{map[string]any{"id": "local"}}, "approval": "ask"}}
+	if st, _ := c.do("PUT", "/api/vault/agents/"+credItem, body, nil); st != 200 {
+		t.Fatal(st)
+	}
+	deadline := time.After(5 * time.Second)
+	for got := false; !got; {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			got = strings.Contains(l, `"method":"notifications/tools/list_changed"`)
+		case <-deadline:
+			t.Fatal("no list_changed")
+		}
+	}
+	if names := c.toolNames(c.console, c.token); !strings.Contains(names, "sudo_run") {
+		t.Fatal(names)
+	}
+	// a wrong token gets no stream
+	bad, _ := http.NewRequest("GET", req.URL.String(), nil)
+	bad.Header.Set("Authorization", "Bearer nope")
+	if r, err := http.DefaultClient.Do(bad); err != nil || r.StatusCode != 401 {
+		t.Fatalf("%v %v", r, err)
 	}
 }

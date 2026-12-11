@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -92,17 +93,106 @@ func sudoMachine(in session.Info) (string, string) {
 	return in.MachineID, in.Cwd
 }
 
-// hasSudo reports whether a console gets sudo_run: an item gives the sudo password of its machine
-// to agents of its project.
-func (s *Server) hasSudo(sp session.Spec) bool {
-	if sp.ProjectID == "" || s.credVault == nil {
-		return false
+// sudoPlace is where sudo_run may run a command: the console's own machine and folder (part ""),
+// or one of the project's other parts.
+type sudoPlace struct {
+	part, machineID, cwd string
+}
+
+// sudoPlaces are the console's own place and its project's other parts that an item gives the sudo
+// password of to agents of the project. A console at a project's root (on This PC) works on parts
+// on servers: their machines count, not only its own.
+func (s *Server) sudoPlaces(t remoteTarget, machineID, cwd string) []sudoPlace {
+	if t.projectID == "" || s.credVault == nil {
+		return nil
 	}
-	m := sp.MachineID
+	has := map[string]bool{}
+	ok := func(m string) bool {
+		v, seen := has[m]
+		if !seen {
+			v = len(s.credVault.SudoEntriesFor(t.projectID, m)) > 0
+			has[m] = v
+		}
+		return v
+	}
+	var out []sudoPlace
+	if ok(machineID) {
+		out = append(out, sudoPlace{machineID: machineID, cwd: cwd})
+	}
+	for _, p := range t.parts {
+		if ok(p.machineID) {
+			out = append(out, sudoPlace{part: p.name, machineID: p.machineID, cwd: p.cwd})
+		}
+	}
+	return out
+}
+
+// hasSudo reports whether a console gets sudo_run: an item gives the sudo password of its machine,
+// or of the machine of one of its project's parts, to agents of its project.
+func (s *Server) hasSudo(t remoteTarget, sp session.Spec) bool {
+	m, cwd := sp.MachineID, sp.Cwd
 	if sp.RemoteMachineID != "" {
-		m = sp.RemoteMachineID
+		m, cwd = sp.RemoteMachineID, sp.RemoteCwd
 	}
-	return len(s.credVault.SudoEntriesFor(sp.ProjectID, m)) > 0
+	return len(s.sudoPlaces(t, m, cwd)) > 0
+}
+
+// sudoTool is sudo_run, with a part argument where the project has other parts.
+func (t remoteTarget) sudoTool() map[string]any {
+	if len(t.parts) == 0 {
+		return sudoToolDef
+	}
+	out := maps.Clone(sudoToolDef)
+	schema := maps.Clone(sudoToolDef["inputSchema"].(map[string]any))
+	props := maps.Clone(schema["properties"].(map[string]any))
+	props["part"] = map[string]any{"type": "string", "description": fmt.Sprintf(
+		"The part of the project whose machine it runs on, in that part's folder: %s. Leave it out for your own folder, or when only one machine has a sudo password for agents.", t.partNames())}
+	schema["properties"] = props
+	out["inputSchema"] = schema
+	return out
+}
+
+// sudoWhere picks the place of one call: the part it names, else the console's own place when
+// that has sudo, else the one machine among the parts that has it.
+func (s *Server) sudoWhere(t remoteTarget, part, machineID, cwd string) (sudoPlace, string) {
+	places := s.sudoPlaces(t, machineID, cwd)
+	if len(places) == 0 {
+		return sudoPlace{}, "The owner keeps no sudo password for agents of this project on this machine. Tell the owner what you need to run as root and why."
+	}
+	names := func() string {
+		var n []string
+		for _, p := range places {
+			if p.part != "" {
+				n = append(n, p.part)
+			}
+		}
+		return strings.Join(n, ", ")
+	}
+	if part = strings.TrimSpace(part); part != "" && !(t.homePart != "" && strings.EqualFold(part, t.homePart)) {
+		for _, p := range t.parts {
+			if strings.EqualFold(p.name, part) || p.id == part {
+				for _, x := range places {
+					if x.part == p.name {
+						return x, ""
+					}
+				}
+				return sudoPlace{}, fmt.Sprintf("The owner keeps no sudo password for agents of this project on the machine of %s. Parts with one: %s.", p.name, names())
+			}
+		}
+		return sudoPlace{}, fmt.Sprintf("The project has no part %q. Parts with a sudo password: %s.", part, names())
+	}
+	if places[0].part == "" {
+		return places[0], ""
+	}
+	if part != "" {
+		return sudoPlace{}, fmt.Sprintf("The owner keeps no sudo password for agents of this project on your own machine. Name one of these parts: %s.", names())
+	}
+	for _, p := range places[1:] {
+		if p.machineID != places[0].machineID {
+			return sudoPlace{}, fmt.Sprintf("Several machines have a sudo password for agents of this project: name the part it is for: %s.", names())
+		}
+	}
+	return places[0], ""
 }
 
 func (s *Server) sudoRun(ctx context.Context, t remoteTarget, raw json.RawMessage) (string, bool) {
@@ -110,6 +200,7 @@ func (s *Server) sudoRun(ctx context.Context, t remoteTarget, raw json.RawMessag
 		Command   string `json:"command"`
 		Why       string `json:"why"`
 		User      string `json:"user"`
+		Part      string `json:"part"`
 		TimeoutMs int64  `json:"timeout_ms"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -144,6 +235,11 @@ func (s *Server) sudoRun(ctx context.Context, t remoteTarget, raw json.RawMessag
 		return "This console is gone.", true
 	}
 	machineID, cwd := sudoMachine(info)
+	place, msg := s.sudoWhere(t, a.Part, machineID, cwd)
+	if msg != "" {
+		return msg, true
+	}
+	machineID, cwd = place.machineID, place.cwd
 	host, ok := s.machines.Host(machineID)
 	if !ok {
 		return "The machine of this console is no longer registered in NextBoard.", true

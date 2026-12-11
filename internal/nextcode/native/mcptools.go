@@ -74,12 +74,12 @@ func toolName(server, tool string) string {
 }
 
 // connectMCP reaches the servers of spec side by side (each within 30 s) and gives their tools,
-// and what ends them.
-func connectMCP(ctx context.Context, spec string, environ []string, stderr io.Writer) ([]tools.Tool, func()) {
+// what lists them again (a server that does not answer keeps the tools it had), and what ends them.
+func connectMCP(ctx context.Context, spec string, environ []string, stderr io.Writer) ([]tools.Tool, func(context.Context) []tools.Tool, func()) {
 	var servers []mcp.Server
 	if err := json.Unmarshal([]byte(spec), &servers); err != nil {
 		fmt.Fprintf(stderr, "nextcode-agent: MCP servers: %v\n", err)
-		return nil, func() {}
+		return nil, func(context.Context) []tools.Tool { return nil }, func() {}
 	}
 	type got struct {
 		client *mcp.Client
@@ -108,26 +108,48 @@ func connectMCP(ctx context.Context, spec string, environ []string, stderr io.Wr
 		}()
 	}
 	wg.Wait()
-	var out []tools.Tool
-	seen := map[string]bool{}
-	for i, r := range results {
-		if r.client == nil {
-			continue
-		}
-		for _, t := range r.tools {
-			name := toolName(servers[i].Name, t.Name)
-			if seen[name] {
+	build := func() []tools.Tool {
+		var out []tools.Tool
+		seen := map[string]bool{}
+		for i, r := range results {
+			if r.client == nil {
 				continue
 			}
-			seen[name] = true
-			schema := t.InputSchema
-			if len(schema) == 0 || string(schema) == "null" {
-				schema = json.RawMessage(`{"type":"object","properties":{}}`)
+			for _, t := range r.tools {
+				name := toolName(servers[i].Name, t.Name)
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				schema := t.InputSchema
+				if len(schema) == 0 || string(schema) == "null" {
+					schema = json.RawMessage(`{"type":"object","properties":{}}`)
+				}
+				out = append(out, &mcpTool{def: llm.ToolDef{Name: name, Description: t.Description, Schema: schema}, client: r.client, name: t.Name})
 			}
-			out = append(out, &mcpTool{def: llm.ToolDef{Name: name, Description: t.Description, Schema: schema}, client: r.client, name: t.Name})
 		}
+		return out
 	}
-	return out, func() {
+	again := func(ctx context.Context) []tools.Tool {
+		var wg sync.WaitGroup
+		for i := range results {
+			if results[i].client == nil {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				if list, err := results[i].client.Tools(cctx); err == nil {
+					results[i].tools = list
+				}
+			}()
+		}
+		wg.Wait()
+		return build()
+	}
+	return build(), again, func() {
 		for _, r := range results {
 			if r.client != nil {
 				r.client.Close()

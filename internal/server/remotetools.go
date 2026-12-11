@@ -486,7 +486,7 @@ func (t remoteTarget) tools() []map[string]any {
 		if !t.credentials {
 			list = append(list, credentialToolList[2]) // credential_result, to wait for it
 		}
-		list = append(list, sudoToolDef)
+		list = append(list, t.sudoTool())
 	}
 	if t.databases && t.projectID != "" {
 		list = append(list, dbToolList...)
@@ -500,8 +500,8 @@ func (t remoteTarget) tools() []map[string]any {
 	return list
 }
 
-// handleRemoteMCP serves MCP to a console. There is no event stream, so GET
-// answers 405 as the protocol allows.
+// handleRemoteMCP serves MCP to a console. GET is its event stream, which says when its tools
+// change (serveToolsChanged): a vault item shared, a part added, a database allowed.
 func (s *Server) handleRemoteMCP(w http.ResponseWriter, r *http.Request) {
 	sid := r.PathValue("sid")
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -516,28 +516,102 @@ func (s *Server) handleRemoteMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	sp := sess.Spec()
+	if r.Method == http.MethodGet {
+		s.serveToolsChanged(w, r, func() (remoteTarget, bool) {
+			sess, ok := s.sessions.Get(sid)
+			if !ok {
+				return remoteTarget{}, false
+			}
+			return s.consoleTarget(sess.Spec(), sess.IsNextCode(), sub), true
+		})
+		return
+	}
+	t := s.consoleTarget(sess.Spec(), sess.IsNextCode(), sub)
+	if len(t.tools()) == 0 && !sess.IsNextCode() && !t.voice {
+		http.Error(w, "this console does not use hub tools", http.StatusNotFound)
+		return
+	}
+	s.serveRemoteRPC(w, r, t)
+}
+
+// consoleTarget is what a console's MCP calls reach, as things are now: the vault, the project's
+// parts and its database connections are read at every call.
+func (s *Server) consoleTarget(sp session.Spec, nextCode, sub bool) remoteTarget {
 	if sp.Voice {
 		// the voice assistant's chat: its voice tools only
-		s.serveRemoteRPC(w, r, remoteTarget{voice: true, sessionID: sp.ID})
-		return
+		return remoteTarget{voice: true, sessionID: sp.ID}
 	}
 	t := remoteTarget{machineID: sp.RemoteMachineID, cwd: sp.RemoteCwd, projectID: sp.ProjectID, memory: true, sessionID: sp.ID, workspaceID: sp.WorkspaceID,
 		credentials: sp.ProjectID != "" && s.credVault != nil && s.credVault.HasAgentEntries(sp.ProjectID),
-		sudo:        s.hasSudo(sp),
 		databases:   sp.ProjectID != "" && s.dbAgentsMay(sp.ProjectID)}
-	if sess.IsNextCode() {
+	if nextCode {
 		// independent of NextBoard's agents (docs/API-agents.md §30): the server's tools only,
 		// and NextCode's agent tool for its sub-agents (not for a sub-agent itself)
 		t.memory, t.credentials, t.databases = false, false, false
 		t.agents = !sub
 	}
 	s.withParts(&t, sp)
-	if len(t.tools()) == 0 && !sess.IsNextCode() {
-		http.Error(w, "this console does not use hub tools", http.StatusNotFound)
+	t.sudo = s.hasSudo(t, sp)
+	return t
+}
+
+// How often a console's event stream looks at its tools, and says it is still there.
+var (
+	toolsCheckEvery = 3 * time.Second
+	toolsPingEvery  = 25 * time.Second
+)
+
+// serveToolsChanged is a console's MCP event stream (GET): notifications/tools/list_changed when
+// the tools it would list differ from those it had when the stream opened (or last notice), so a
+// client that listens (Claude Code does) lists them again without a new session.
+func (s *Server) serveToolsChanged(w http.ResponseWriter, r *http.Request, target func() (remoteTarget, bool)) {
+	sig := func() (string, bool) {
+		t, ok := target()
+		if !ok {
+			return "", false
+		}
+		b, _ := json.Marshal(t.tools())
+		return string(b), true
+	}
+	last, ok := sig()
+	if !ok {
+		http.Error(w, "gone", http.StatusNotFound)
 		return
 	}
-	s.serveRemoteRPC(w, r, t)
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if rc.Flush() != nil {
+		return
+	}
+	check := time.NewTicker(toolsCheckEvery)
+	defer check.Stop()
+	ping := time.NewTicker(toolsPingEvery)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+		case <-check.C:
+			now, ok := sig()
+			if !ok {
+				return // the console is gone
+			}
+			if now == last {
+				continue
+			}
+			last = now
+			b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", b); err != nil || rc.Flush() != nil {
+				return
+			}
+		}
+	}
 }
 
 // handleRemoteJobMCP serves MCP to a hidden runner job, read-only, for as long
@@ -674,7 +748,7 @@ func (s *Server) remoteRPC(ctx context.Context, t remoteTarget, req rpcRequest) 
 			ProtocolVersion string `json:"protocolVersion"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
-		return map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+		return map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo": map[string]any{"name": "nextboard", "version": "1"}}, nil
 	case "ping":
 		return map[string]any{}, nil

@@ -38,6 +38,7 @@ type toolCall struct {
 
 // runTurn runs one turn for the owner's messages (several that waited go as one message).
 func (a *agent) runTurn(ctx context.Context, texts []string) {
+	a.refreshTools(ctx)
 	t := &turn{ctx: ctx}
 	var blocks []llm.Block
 	if notes := a.reminders(); len(notes) > 0 {

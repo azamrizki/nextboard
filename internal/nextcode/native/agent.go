@@ -85,18 +85,7 @@ func newAgent(cfg *config, stdout, stderr io.Writer) (*agent, error) {
 		pending: map[string]chan ownerAnswer{}, wake: make(chan struct{}, 1)}
 	a.env = &tools.Env{Cwd: cfg.cwd, AddDirs: cfg.addDirs, Environ: cfg.environ, Sandbox: cfg.sandbox,
 		HTTP: &http.Client{Timeout: fetchTimeout}}
-	for _, t := range cfg.tools {
-		d := t.Def()
-		if d.Name == "" || d.Name == toolAsk || d.Name == toolPlan || a.tools[d.Name] != nil {
-			continue
-		}
-		a.tools[d.Name] = t
-		a.defs = append(a.defs, d)
-	}
-	a.defs = append(a.defs, ownToolDefs()...)
-	for _, d := range a.defs {
-		a.names = append(a.names, d.Name)
-	}
+	a.setTools(cfg.tools)
 	for _, dir := range append([]string{cfg.cwd}, cfg.addDirs...) {
 		if r := realPath(dir); r != "" {
 			a.roots = append(a.roots, r)
@@ -109,6 +98,46 @@ func newAgent(cfg *config, stdout, stderr io.Writer) (*agent, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+// setTools makes the tools the model is offered: the given ones, then the agent's own.
+func (a *agent) setTools(list []tools.Tool) {
+	a.tools, a.defs, a.names = map[string]tools.Tool{}, nil, nil
+	for _, t := range list {
+		d := t.Def()
+		if d.Name == "" || d.Name == toolAsk || d.Name == toolPlan || a.tools[d.Name] != nil {
+			continue
+		}
+		a.tools[d.Name] = t
+		a.defs = append(a.defs, d)
+	}
+	a.defs = append(a.defs, ownToolDefs()...)
+	for _, d := range a.defs {
+		a.names = append(a.names, d.Name)
+	}
+}
+
+// refreshTools lists the MCP servers' tools again before a turn: a tool the hub gives now (sudo_run
+// once the owner shares a sudo password) is there without a new session. The list changes only
+// when they did, so the prompt cache stays.
+func (a *agent) refreshTools(ctx context.Context) {
+	if a.cfg.refreshTools == nil {
+		return
+	}
+	list := a.cfg.refreshTools(ctx)
+	defs := make([]string, 0, len(list))
+	for _, t := range list {
+		b, _ := json.Marshal(t.Def())
+		defs = append(defs, string(b))
+	}
+	var now []string
+	for _, d := range a.defs[:len(a.defs)-len(ownToolDefs())] {
+		b, _ := json.Marshal(d)
+		now = append(now, string(b))
+	}
+	if !slices.Equal(defs, now) {
+		a.setTools(list)
+	}
 }
 
 // open finds the conversation to carry on, or starts a new one.

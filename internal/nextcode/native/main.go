@@ -74,6 +74,9 @@ type config struct {
 
 	client llm.Client
 	tools  []tools.Tool
+	// refreshTools gives the tools again, those of the MCP servers as they list them now (the
+	// hub's change as the owner shares a vault item); nil = they stay as they were at start.
+	refreshTools func(context.Context) []tools.Tool
 	// editPath and readOnly are tools.EditPath and tools.ReadOnlyCommand (the tests give their own).
 	editPath func(*tools.Env, json.RawMessage) string
 	readOnly func(string) bool
@@ -126,9 +129,11 @@ func start(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 	cfg.tools = newTools()
 	// the MCP servers Settings › NextCode gives it: their tools join its own
 	if spec := os.Getenv(mcpEnv); spec != "" {
-		more, closeAll := connectMCP(ctx, spec, cfg.environ, stderr)
+		more, again, closeAll := connectMCP(ctx, spec, cfg.environ, stderr)
 		defer closeAll()
-		cfg.tools = append(cfg.tools, more...)
+		own := cfg.tools
+		cfg.tools = append(slices.Clone(own), more...)
+		cfg.refreshTools = func(ctx context.Context) []tools.Tool { return append(slices.Clone(own), again(ctx)...) }
 	}
 	return run(ctx, cfg, stdin, stdout, stderr)
 }
