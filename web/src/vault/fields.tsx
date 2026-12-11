@@ -71,6 +71,7 @@ export function SecretInput({ label, value, onChange, hint, error, actions, reve
             aria-label={shown ? 'Hide' : 'Show'}
             aria-pressed={shown}
             title={shown ? 'Hide' : 'Show'}
+            disabled={input.disabled}
             onClick={() => {
               setOwn(!shown);
               onReveal?.(!shown);

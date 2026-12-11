@@ -90,6 +90,7 @@ function fromBitwardenJson(text: string): Imported {
     } else if (type === 'sudo') {
       const login = obj(o.login);
       it.values = { ...picked(login, ['username', 'password']), host: str(obj(arr(login.uris)[0]).uri) };
+      if (o.nextboardNoPassword === true || !it.values.password) it.noPassword = true;
     } else if (type === 'card') it.values = picked(o.card, CARD_KEYS);
     else if (type === 'identity') it.values = picked(o.identity, IDENTITY_KEYS);
     else if (type === 'ssh') {
@@ -221,6 +222,7 @@ export function toBitwardenJson(items: VaultItem[], folders: VaultFolder[]): str
         if (it.type === 'login') base.login = { uris: it.uris.map((uri) => ({ match: null, uri })), username: v.username || null, password: v.password || null, totp: v.totp || null, fido2Credentials: [] };
         else if (it.type === 'sudo') {
           base.nextboardType = 'sudo';
+          if (it.noPassword) base.nextboardNoPassword = true;
           base.login = { uris: v.host ? [{ match: null, uri: v.host }] : [], username: v.username || null, password: v.password || null, totp: null, fido2Credentials: [] };
         } else if (it.type === 'note') base.secureNote = { type: 0 };
         else if (it.type === 'card') base.card = Object.fromEntries(CARD_KEYS.map((k) => [k, v[k] || null]));

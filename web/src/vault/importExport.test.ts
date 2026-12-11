@@ -70,5 +70,13 @@ describe('a sudo password', () => {
     expect(back.type).toBe('sudo');
     expect(back.values).toEqual({ username: 'deploy', password: 's3cret', host: '203.0.113.10' });
     expect(back.agents).toBeUndefined();
+    expect(back.noPassword).toBeUndefined();
+  });
+
+  it('keeps No password', () => {
+    const it = { ...emptyItem('sudo', 'item-sudo1'), name: 'nopasswd', noPassword: true, values: { host: '203.0.113.10', username: 'deploy' } };
+    const doc = JSON.parse(toBitwardenJson([it], []));
+    expect(doc.items[0]).toMatchObject({ nextboardType: 'sudo', nextboardNoPassword: true, login: { password: null } });
+    expect(parseImport('x.json', JSON.stringify(doc)).items[0].item.noPassword).toBe(true);
   });
 });

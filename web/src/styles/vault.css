@@ -744,6 +744,11 @@ ul.vault-sudo-machines li {
   gap: var(--s-2);
   min-width: 0;
 }
+.vault-sudo-password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
 .vault-sudo-match > svg {
   flex: none;
   width: 14px;

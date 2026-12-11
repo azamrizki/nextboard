@@ -152,9 +152,14 @@ describe('a sudo password item', () => {
     expect(agentEntryFor(picked, undefined, undefined, hub)?.projects).toEqual(['p_other']);
   });
 
-  it('left without a password, is for sudo that asks for none (NOPASSWD)', () => {
-    const it = sudoItem('203.0.113.10', 'deploy', { values: { host: '203.0.113.10', username: 'deploy', password: '' } });
+  it('with No password, is for sudo that asks for none (NOPASSWD)', () => {
+    const it = sudoItem('203.0.113.10', 'deploy', { noPassword: true, values: { host: '203.0.113.10', username: 'deploy', password: 'left-behind' } });
     expect(agentValues(it)).toEqual([{ name: 'password', value: '' }]);
+    // without it, an empty password gives nothing
+    expect(agentEntryFor(sudoItem('203.0.113.10', 'deploy', { values: { host: '203.0.113.10', username: 'deploy' } }), undefined, undefined, hub)).toBeNull();
+    // one kept before the checkbox, with an empty password, reads as No password
+    expect((readRecord({ k: 'item', type: 'sudo', name: 'x', values: { host: 'h' } }, 'item-0001', 1) as VaultItem).noPassword).toBe(true);
+    expect((readRecord({ k: 'item', type: 'sudo', name: 'x', values: { host: 'h', password: 'pw-1234' } }, 'item-0001', 1) as VaultItem).noPassword).toBeUndefined();
     const e = agentEntryFor(it, undefined, undefined, hub);
     expect(e?.values).toEqual(['password']);
     expect(e?.sudo).toEqual({ machines: [{ id: 'm_prod', user: 'deploy' }], approval: 'ask', noPassword: true });

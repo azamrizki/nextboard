@@ -70,6 +70,8 @@ export interface VaultItem {
   deletedAt?: string;
   agents?: AgentShare;
   passkeys?: StoredPasskey[];
+  /** A sudo password item for sudo that asks for none there (NOPASSWD): it holds no password. */
+  noPassword?: boolean;
 }
 
 export interface VaultFolder {
@@ -90,8 +92,6 @@ export interface FieldDef {
   mono?: boolean;
   /** Takes the whole row of the form. */
   wide?: boolean;
-  /** A line under the field in the form. */
-  hint?: string;
 }
 
 export interface TypeSchema {
@@ -169,7 +169,7 @@ export const TYPE_SCHEMA: Record<ItemType, TypeSchema> = {
     fields: [
       { key: 'host', label: 'Server (IP or host name)', mono: true, wide: true },
       { key: 'username', label: 'User', mono: true },
-      { key: 'password', label: 'Password', kind: 'password', mono: true, hint: 'Leave empty when sudo asks for no password there (NOPASSWD).' },
+      { key: 'password', label: 'Password', kind: 'password', mono: true },
     ],
   },
 };
@@ -220,6 +220,8 @@ export function readRecord(raw: unknown, id: string, rev: number): VaultRecord |
     deletedAt: typeof o.deletedAt === 'string' ? o.deletedAt : undefined,
     agents: readShare(o.agents),
     passkeys: readPasskeys(o.passkeys),
+    // an empty one from before the checkbox was NOPASSWD too
+    ...(type === 'sudo' && (o.noPassword === true || !values.password) ? { noPassword: true } : {}),
   };
 }
 

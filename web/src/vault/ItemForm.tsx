@@ -23,8 +23,13 @@ function cleaned(draft: VaultItem, original: VaultItem | undefined): VaultItem {
   for (const [k, v] of Object.entries(draft.values)) if (v) values[k] = v;
   let history = draft.history;
   const was = original?.values.password;
+  const noPassword = draft.type === 'sudo' && !!draft.noPassword;
+  if (noPassword) delete values.password;
   if (was && was !== values.password) history = [{ password: was, at: new Date().toISOString() }, ...history].slice(0, HISTORY_MAX);
-  return { ...draft, name: draft.name.trim(), uris, fields, values, history };
+  const out: VaultItem = { ...draft, name: draft.name.trim(), uris, fields, values, history };
+  if (noPassword) out.noPassword = true;
+  else delete out.noPassword;
+  return out;
 }
 
 interface ItemFormProps {
@@ -47,6 +52,7 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
   const [nameError, setNameError] = useState('');
   const [totpError, setTotpError] = useState('');
   const [shareError, setShareError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
 
   const patch = (p: Partial<VaultItem>) => setDraft((d) => ({ ...d, ...p }));
   const setValue = (key: string, value: string) => setDraft((d) => ({ ...d, values: { ...d.values, [key]: value } }));
@@ -58,6 +64,7 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
     setNameError('');
     setTotpError('');
     setShareError('');
+    setPasswordError('');
     if (!draft.name.trim()) {
       setNameError('Give it a name.');
       return;
@@ -66,6 +73,10 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
     // A kind of key this cannot make codes from may come in with an import: it may stay as it was.
     if (totp && !parseTotp(totp) && totp !== item?.values.totp) {
       setTotpError('Not an authenticator key. Paste the otpauth:// link, its Base32 key, or steam:// and the key for Steam Guard.');
+      return;
+    }
+    if (draft.type === 'sudo' && !draft.noPassword && !draft.values.password) {
+      setPasswordError('Give the sudo password, or tick No password when sudo asks for none there.');
       return;
     }
     if (draft.agents && !draft.agents.projects.length && !(draft.type === 'sudo' && draft.agents.onServer)) {
@@ -106,6 +117,22 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
         </Field>
       );
     }
+    if (f.kind === 'password' && draft.type === 'sudo') {
+      const none = !!draft.noPassword;
+      return (
+        <div key={f.key} className="vault-span vault-sudo-password">
+          <SecretInput label={f.label} value={none ? '' : value} onChange={set} revealed={revealed} onReveal={setRevealed} disabled={none} placeholder={none ? 'None: sudo asks for no password' : undefined} error={passwordError} />
+          <Checkbox
+            checked={none}
+            onChange={(yes) => {
+              patch({ noPassword: yes || undefined });
+              setPasswordError('');
+            }}
+            label="No password (NOPASSWD)"
+          />
+        </div>
+      );
+    }
     if (f.kind === 'password') {
       return (
         <SecretInput
@@ -115,7 +142,6 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
           onChange={set}
           revealed={revealed}
           onReveal={setRevealed}
-          hint={f.hint}
           fieldClassName="vault-span"
           actions={<Button size="sm" variant="ghost" iconOnly icon="sparkle" aria-label="Generate a password" title="Generate a password" onClick={() => setGenerate(true)} />}
         />
@@ -165,6 +191,7 @@ export function ItemForm({ item, folders, startFolder, startType, onSaved, onClo
                 uris: type === 'login' ? (draft.uris.length ? draft.uris : ['']) : draft.uris,
                 // a sudo password is for agents from the start; other types are shared by choice
                 agents: type === 'sudo' ? (draft.agents ?? emptyItem('sudo', '').agents) : draft.type === 'sudo' ? undefined : draft.agents,
+                ...(type !== 'sudo' ? { noPassword: undefined } : {}),
               })
             }
             options={ITEM_TYPES.map((t) => ({ value: t, label: SHORT_LABEL[t] }))}

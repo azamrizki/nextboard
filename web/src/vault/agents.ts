@@ -40,9 +40,11 @@ export function agentValues(it: VaultItem): AgentValue[] {
     add('username', v.username);
     add('password', v.password);
   } else if (it.type === 'sudo') {
-    // only for sudo_run: never its server or user as a value, nor a custom field; left empty, it is
-    // for sudo that asks for no password (NOPASSWD)
-    return [{ name: 'password', value: v.password ?? '' }];
+    // only for sudo_run: never its server or user as a value, nor a custom field; with No password
+    // it is for sudo that asks for none (NOPASSWD), and gives an empty one
+    if (it.noPassword) return [{ name: 'password', value: '' }];
+    add('password', v.password);
+    return out;
   } else if (it.type === 'note') add('note', it.notes);
   else if (it.type === 'ssh') {
     add('privateKey', v.privateKey);
@@ -111,7 +113,7 @@ export function sharedWith(it: VaultItem, projectId: string, hub?: HubView): boo
 /** The sudo part of an item's entry: a login with a password, on machines the hub knows; or a sudo password, on its server. */
 export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>, hub?: HubView): AgentSudo | undefined {
   const s = it.agents?.sudo;
-  if (!s || (it.type !== 'login' && it.type !== 'sudo') || (it.type === 'login' && !it.values.password)) return undefined;
+  if (!s || (it.type !== 'login' && it.type !== 'sudo') || (!it.values.password && !(it.type === 'sudo' && it.noPassword))) return undefined;
   const user = (it.values.username ?? '').trim();
   const picked = it.type === 'sudo' ? (hub ? sudoMachines(it, hub.machines).map((m) => ({ id: m.id, user })) : []) : s.machines;
   const machines = picked
@@ -120,7 +122,7 @@ export function agentSudoFor(it: VaultItem, knownMachines?: Set<string>, hub?: H
     .map((m) => (m.user && SUDO_USER.test(m.user) ? { id: m.id, user: m.user } : { id: m.id }));
   if (!machines.length) return undefined;
   const patterns = (s.patterns ?? []).map((p) => p.replace(new RegExp(CONTROL.source, 'g'), ' ').trim().slice(0, 200).trim()).filter(Boolean).slice(0, 32);
-  return { machines, approval: s.approval, ...(patterns.length ? { patterns } : {}), ...(it.type === 'sudo' && !it.values.password ? { noPassword: true } : {}) };
+  return { machines, approval: s.approval, ...(patterns.length ? { patterns } : {}), ...(it.type === 'sudo' && it.noPassword ? { noPassword: true } : {}) };
 }
 
 /**
