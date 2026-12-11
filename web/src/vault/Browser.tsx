@@ -1,13 +1,14 @@
 // The open vault: sections, list and the chosen item. All three fit on a wide card; a narrower one
 // turns the sections into a select, and a narrow one shows the list or the item.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../api';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { toast } from '../components/Toast';
+import { useContextMenu } from '../lib/contextmenu';
 import { formatDateTime } from '../lib/format';
 import { FolderDialog } from './Dialogs';
 import { LeakCheck } from './Leaks';
@@ -255,6 +256,22 @@ function NavButton({ nav, current, icon, label, count, onPick }: { nav: NavKey; 
   );
 }
 
+/** A folder in the list: its own menu (and right-click) to rename or delete it. */
+function FolderNav({ folder, current, count, onPick, onRename, onDelete }: { folder: VaultFolder; current: NavKey; count: number; onPick: (n: NavKey) => void; onRename: () => void; onDelete: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const items: MenuEntry[] = [
+    { label: 'Rename folder…', icon: 'pencil', onSelect: onRename },
+    { label: 'Delete folder…', icon: 'trash', danger: true, onSelect: onDelete },
+  ];
+  useContextMenu(ref, () => ({ label: folder.name, items }));
+  return (
+    <div ref={ref} className="vault-nav-row">
+      <NavButton nav={`folder:${folder.id}`} current={current} icon="folder" label={folder.name} count={count} onPick={onPick} />
+      <Menu className="vault-nav-menu" label={`Folder ${folder.name}`} items={items} />
+    </div>
+  );
+}
+
 // ---- everything ----
 
 interface BrowserProps {
@@ -325,7 +342,7 @@ export function VaultBrowser({ v, onNew, onEdit, onImport, onFolderChange, showI
           <Button size="sm" variant="ghost" iconOnly icon="plus" aria-label="New folder" title="New folder" onClick={() => setFolderDialog('new')} />
         </span>
         {folders.map((f) => (
-          <NavButton key={f.id} nav={`folder:${f.id}`} current={nav} icon="folder" label={f.name} count={countOf(`folder:${f.id}`)} onPick={pick} />
+          <FolderNav key={f.id} folder={f} current={nav} count={countOf(`folder:${f.id}`)} onPick={pick} onRename={() => setFolderDialog(f)} onDelete={() => setRemoveFolder(f)} />
         ))}
         {folders.length > 0 && <NavButton nav="folder:" current={nav} icon="folderOpen" label="No folder" count={countOf('folder:')} onPick={pick} />}
         <span className="vault-nav-gap" />

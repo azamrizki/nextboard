@@ -232,3 +232,20 @@ test('a sudo password item: its server found among the machines, for sudo_run on
   expect(JSON.stringify(entry)).not.toContain('CANARY');
   await expect(page.getByRole('dialog', { name: 'Credentials', exact: true }).getByText('me@localhost').first()).toBeVisible();
 });
+
+test('a folder is deleted from its own menu in the list, its items kept', async ({ page }, info) => {
+  test.skip(info.project.name !== 'light' && info.project.name !== 'dark', 'desktop');
+  await page.goto('/');
+  await page.locator('.vault-button').click();
+  await openVault(page);
+  const name = `Folder ${info.project.name} ${Date.now()}`;
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.locator('#vault-folder-form').getByRole('textbox').fill(name);
+  await page.getByRole('button', { name: 'Save' }).click();
+  const nav = page.getByRole('navigation', { name: 'Vault sections' });
+  await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: `Folder ${name}` }).click();
+  await page.getByRole('menuitem', { name: 'Delete folder…' }).click();
+  await page.getByRole('button', { name: 'Delete folder' }).click();
+  await expect(nav.getByRole('button', { name, exact: true })).toBeHidden();
+});

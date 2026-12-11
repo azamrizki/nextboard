@@ -196,6 +196,31 @@
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
+/* a folder: its menu over the end of the row, shown on hover or focus (always on touch) */
+.vault-nav-row {
+  position: relative;
+  flex: none;
+}
+.vault-nav-row .vault-nav-btn {
+  padding-right: 32px;
+}
+.vault-nav-menu {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.vault-nav-row:hover .vault-nav-menu,
+.vault-nav-row:focus-within .vault-nav-menu,
+.vault-nav-menu:has([aria-expanded='true']) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .vault-nav-menu {
+    opacity: 1;
+  }
+}
 .vault-nav-title {
   flex: none;
   margin-top: var(--s-3);
