@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -193,6 +195,57 @@ func TestRevokeToken(t *testing.T) {
 	}
 	if _, err := s.Authenticate(tok.AccessToken, base+"/mcp", ""); err == nil {
 		t.Error("access token works after its refresh token was revoked")
+	}
+}
+
+// A hub restart (or upgrade) keeps OAuth clients signed in: the access token is stored as a hash.
+func TestTokensSurviveRestart(t *testing.T) {
+	s := open(t)
+	reg, code, v := signIn(t, s, "https://app.example.com/cb", Access{})
+	tok, e := s.Token(base, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {reg.ClientID}, "code_verifier": {v}}, "", "", false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.st.Dir, storeName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), tok.AccessToken) || strings.Contains(string(raw), tok.RefreshToken) {
+		t.Fatal("a token is stored in clear")
+	}
+	s2, err := Open(s.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Authenticate(tok.AccessToken, base+"/mcp", ""); err != nil {
+		t.Fatalf("access token after restart: %v", err)
+	}
+	if _, err := s2.Authenticate(tok.AccessToken, "https://other.example.com/mcp", ""); !errors.Is(err, ErrWrongResource) {
+		t.Errorf("audience lost on restart: %v", err)
+	}
+	tok2, e := s2.Token(base, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok.RefreshToken}, "client_id": {reg.ClientID}}, "", "", false)
+	if e != nil {
+		t.Fatalf("refresh after restart: %v", e)
+	}
+	// a revoked access token stays revoked after the next restart
+	if e := s2.RevokeToken(url.Values{"token": {tok2.AccessToken}, "client_id": {reg.ClientID}}, "", "", false); e != nil {
+		t.Fatal(e)
+	}
+	s3, _ := Open(s.st)
+	if _, err := s3.Authenticate(tok2.AccessToken, base+"/mcp", ""); err == nil {
+		t.Error("revoked access token works after restart")
+	}
+	// an expired one is not loaded back
+	if _, err := s3.Authenticate(tok.AccessToken, base+"/mcp", ""); err != nil {
+		t.Fatalf("first access token: %v", err)
+	}
+	s3.now = func() time.Time { return time.Now().Add(AccessTTL + time.Minute) }
+	s3.mu.Lock()
+	_ = s3.saveLocked()
+	s3.mu.Unlock()
+	s4, _ := Open(s.st)
+	if n := len(s4.tokens); n != 0 {
+		t.Errorf("%d expired access tokens loaded", n)
 	}
 }
 

@@ -24,8 +24,8 @@ Connections are kept in `mcp-access.json` (0600) with hashes only: a key, an acc
 refresh token is shown once and never stored in clear. Revoking a connection ends it at once (its
 access tokens die with it). A revoked connection stays listed, dimmed, for 30 days.
 
-Tokens: key `nbk_…` (no expiry, until revoked), OAuth access token `nbo_…` (1 hour, in memory only,
-so a hub restart makes clients refresh), refresh token `nbr_…` (30 days from its last use, rotated at
+Tokens: key `nbk_…` (no expiry, until revoked), OAuth access token `nbo_…` (1 hour, kept as a hash
+like the rest, so clients stay signed in across a hub restart or upgrade), refresh token `nbr_…` (30 days from its last use, rotated at
 every use; the one it replaced still works for 60 seconds, for a client retrying a lost answer).
 
 ## 2. The MCP endpoint

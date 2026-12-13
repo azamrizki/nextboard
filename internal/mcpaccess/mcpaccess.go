@@ -1,7 +1,8 @@
 // Package mcpaccess keeps who may control NextBoard over its MCP endpoint (/mcp,
 // docs/API-mcp-access.md): connections made from a key or from an OAuth 2.1 sign-in, the
 // clients that registered, and the hub's OAuth authorization server. Secrets are kept as
-// hashes only; access tokens and codes live in memory.
+// hashes only, access tokens too, so a hub restart keeps clients signed in; codes and pending
+// sign-ins (minutes long) live in memory.
 package mcpaccess
 
 import (
@@ -150,6 +151,15 @@ type file struct {
 	Enabled     bool      `json:"enabled"`
 	Connections []*conn   `json:"connections"`
 	Clients     []*client `json:"clients"`
+	// Tokens are the live OAuth access tokens, by hash, written from Store.tokens at each save.
+	Tokens []storedToken `json:"tokens,omitempty"`
+}
+
+type storedToken struct {
+	Hash     string    `json:"hash"`
+	ConnID   string    `json:"connId"`
+	Resource string    `json:"resource,omitempty"`
+	Expires  time.Time `json:"expires"`
 }
 
 // Store is the registry of connections and the OAuth server's state.
@@ -178,12 +188,32 @@ func Open(st *store.Store) (*Store, error) {
 		return nil, err
 	}
 	s.mu.Lock()
+	now := s.now()
+	for _, t := range s.f.Tokens {
+		if t.Hash != "" && now.Before(t.Expires) {
+			s.tokens[t.Hash] = accessToken{connID: t.ConnID, resource: t.Resource, expires: t.Expires}
+		}
+	}
+	s.f.Tokens = nil
 	s.pruneLocked()
 	s.mu.Unlock()
 	return s, nil
 }
 
-func (s *Store) saveLocked() error { return s.st.Save(storeName, s.f) }
+// saveLocked writes the registry with the access tokens that have not expired.
+func (s *Store) saveLocked() error {
+	now := s.now()
+	s.f.Tokens = make([]storedToken, 0, len(s.tokens))
+	for h, t := range s.tokens {
+		if now.Before(t.expires) {
+			s.f.Tokens = append(s.f.Tokens, storedToken{Hash: h, ConnID: t.connID, Resource: t.resource, Expires: t.expires})
+		}
+	}
+	sort.Slice(s.f.Tokens, func(i, j int) bool { return s.f.Tokens[i].Hash < s.f.Tokens[j].Hash })
+	err := s.st.Save(storeName, s.f)
+	s.f.Tokens = nil
+	return err
+}
 
 func (s *Store) changed() {
 	if s.OnChange != nil {

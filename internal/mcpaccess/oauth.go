@@ -735,10 +735,11 @@ func (s *Store) RevokeToken(form url.Values, basicUser, basicPass string, basic 
 	}
 	h := hashSecret(tok)
 	s.mu.Lock()
-	revoked := false
+	revoked, dropped := false, false
 	if t, ok := s.tokens[h]; ok {
 		if c := s.findLocked(t.connID); c != nil && c.ClientID == info.ID {
 			delete(s.tokens, h)
+			dropped = true
 		}
 	}
 	for _, c := range s.f.Connections {
@@ -747,7 +748,7 @@ func (s *Store) RevokeToken(form url.Values, basicUser, basicPass string, basic 
 			revoked = true
 		}
 	}
-	if revoked {
+	if revoked || dropped {
 		_ = s.saveLocked()
 	}
 	s.mu.Unlock()
