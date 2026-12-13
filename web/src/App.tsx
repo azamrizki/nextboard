@@ -24,6 +24,7 @@ import type { Me } from './lib/types';
 import { DevicesPage } from './pages/Devices';
 import { EntryChoice, OpenChoiceHost } from './home/OpenChoice';
 import { HomePage } from './pages/Home';
+import { ConnectPage } from './pages/Connect';
 import { LoginPage } from './pages/Login';
 import { MachinesPage } from './pages/Machines';
 import { SetupPage } from './pages/Setup';
@@ -243,6 +244,8 @@ export function App() {
               <MachinesPage />
             ) : route.page === 'devices' ? (
               <DevicesPage />
+            ) : route.page === 'connect' ? (
+              <ConnectPage id={route.id} />
             ) : route.page === 'memory' ? (
               <Suspense fallback={<PageLoading />}>
                 <MemoryRoute projectId={route.projectId} />

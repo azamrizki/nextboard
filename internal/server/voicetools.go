@@ -365,6 +365,11 @@ func (s *Server) voiceAgents() []session.Info {
 	return out
 }
 
+// voiceAgentsOf are the agents a session's tools see.
+func (s *Server) voiceAgentsOf(v *voiceSession) []session.Info {
+	return slices.DeleteFunc(s.voiceAgents(), func(in session.Info) bool { return !v.seen(in.ProjectID) })
+}
+
 func voiceLabel(in session.Info) string {
 	if in.Handle != "" {
 		return in.Handle
@@ -422,7 +427,7 @@ func (s *Server) voiceResolve(v *voiceSession, name string, keep func(session.In
 		r := voiceFail(tr(lang, "Agen yang mana?", "Which agent?"))
 		return session.Info{}, &r
 	}
-	all := s.voiceAgents()
+	all := s.voiceAgentsOf(v)
 	if keep != nil {
 		all = slices.DeleteFunc(all, func(in session.Info) bool { return !keep(in) })
 	}
@@ -521,15 +526,15 @@ func (s *Server) voiceAgentOf(in session.Info) voiceAgentView {
 func (s *Server) voiceOverview(_ context.Context, v *voiceSession, a voiceArgs) voiceToolResult {
 	lang := s.voiceLang()
 	pid := voiceProject(v, a.ProjectID)
-	projects := s.projects.List()
+	projects := slices.DeleteFunc(s.projects.List(), func(p project.Project) bool { return !v.seen(p.ID) })
 	if pid != "" {
 		p, ok := s.projects.Get(pid)
-		if !ok {
+		if !ok || !v.seen(pid) {
 			return voiceFail(tr(lang, "Proyek itu tidak ada.", "There is no such project."))
 		}
 		projects = []project.Project{p}
 	}
-	agents := s.voiceAgents()
+	agents := s.voiceAgentsOf(v)
 	type projView struct {
 		ID     string           `json:"id"`
 		Name   string           `json:"name"`
@@ -659,7 +664,7 @@ func requestWords(r nextcode.Request) string {
 	return clipRunes(what, voiceActivityMax)
 }
 
-func (s *Server) voiceNeedsMe(_ context.Context, _ *voiceSession, _ voiceArgs) voiceToolResult {
+func (s *Server) voiceNeedsMe(_ context.Context, v *voiceSession, _ voiceArgs) voiceToolResult {
 	lang := s.voiceLang()
 	type wait struct {
 		ID      string `json:"id"`
@@ -670,7 +675,7 @@ func (s *Server) voiceNeedsMe(_ context.Context, _ *voiceSession, _ voiceArgs) v
 	}
 	list := []wait{}
 	var parts []string
-	waiting := slices.DeleteFunc(s.voiceAgents(), func(in session.Info) bool { return in.AgentState != agentstate.NeedsYou })
+	waiting := slices.DeleteFunc(s.voiceAgentsOf(v), func(in session.Info) bool { return in.AgentState != agentstate.NeedsYou })
 	sort.SliceStable(waiting, func(i, j int) bool {
 		a, b := waiting[i].NeedsYouSince, waiting[j].NeedsYouSince
 		return a != nil && (b == nil || a.Before(*b))
@@ -740,10 +745,23 @@ func (s *Server) voiceSearchMemory(_ context.Context, v *voiceSession, a voiceAr
 	}
 	pid := voiceProject(v, a.ProjectID)
 	var hits []orch.MemoryHit
-	if pid == "" {
-		hits = s.orch.SearchAllMemory(a.Query, 3, 1200)
-	} else {
+	switch {
+	case pid != "":
+		if !v.seen(pid) {
+			return voiceFail(tr(lang, "Proyek itu tidak ada.", "There is no such project."))
+		}
 		hits = s.orch.SearchMemory(pid, a.Query, 3, 1200)
+	case v != nil && v.sees != nil:
+		// a session that sees some projects only searches each of them, never everything
+		for _, p := range s.projects.List() {
+			if v.seen(p.ID) {
+				hits = append(hits, s.orch.SearchMemory(p.ID, a.Query, 3, 1200)...)
+			}
+		}
+		sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+		hits = hits[:min(len(hits), 3)]
+	default:
+		hits = s.orch.SearchAllMemory(a.Query, 3, 1200)
 	}
 	if len(hits) == 0 {
 		return voiceToolResult{OK: true, Say: tr(lang, "Tidak ada di memori.", "Nothing in the memory."), Data: map[string]any{"hits": []any{}}}

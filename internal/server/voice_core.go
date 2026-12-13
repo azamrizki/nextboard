@@ -50,6 +50,15 @@ type voiceSession struct {
 	// each part's own state (zero values are ready)
 	tools voiceToolState  // h_voice_session.go / voicetools.go
 	relay voiceRelayState // h_voice.go
+
+	// sees limits the projects the tools see (an MCP connection's projects, mcpaccess_tools.go);
+	// nil sees all
+	sees func(projectID string) bool
+}
+
+// seen says whether the session's tools may see a project.
+func (v *voiceSession) seen(projectID string) bool {
+	return v == nil || v.sees == nil || v.sees(projectID)
 }
 
 // Context returns where the owner is.

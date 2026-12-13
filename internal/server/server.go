@@ -31,6 +31,7 @@ import (
 	"github.com/azamrizki/nextboard/internal/instance"
 	"github.com/azamrizki/nextboard/internal/jobs"
 	"github.com/azamrizki/nextboard/internal/machine"
+	"github.com/azamrizki/nextboard/internal/mcpaccess"
 	"github.com/azamrizki/nextboard/internal/mcpreg"
 	"github.com/azamrizki/nextboard/internal/nextcode/kit"
 	"github.com/azamrizki/nextboard/internal/orch"
@@ -95,6 +96,11 @@ type Server struct {
 	ide                 *idelink.Hub
 	profiles            *profiles.Store
 	mcp                 *mcpreg.Store
+	// mcpAccess: who may control NextBoard over /mcp (docs/API-mcp-access.md), with the state of
+	// each connection's tools and the last calls (mcpaccess_tools.go)
+	mcpAccess      *mcpaccess.Store
+	accessSessions sync.Map // connection id → *voiceSession
+	accessLog      accessCallLog
 	// ncKit is NextCode's skills and memory (docs/API-agents.md §30, Clean NextCode).
 	ncKit *kit.Kit
 	// subTokens are the tokens of NextCode's sub-agents at work: token → their console's id
@@ -221,6 +227,10 @@ func New(opts Options) (_ *Server, err error) {
 	if err != nil {
 		return nil, err
 	}
+	access, err := mcpaccess.Open(st)
+	if err != nil {
+		return nil, err
+	}
 	profs, err := profiles.Open(st)
 	if err != nil {
 		return nil, err
@@ -256,7 +266,7 @@ func New(opts Options) (_ *Server, err error) {
 	s := &Server{
 		st: st, dataLock: lock, cfg: cfg, auth: as, machines: reg, sessions: mgr, connLog: connLog,
 		projects: projects, boards: board.NewManager(st),
-		mcp: mcpServers, ncKit: kit.New(st.Path("nextcode")), providers: provs, dbs: dbx.NewService(dbStore), dbReqs: newDBRequests(), agents: mgr.Agents, settings: sets, extensions: studio.NewExtensions(st.Path("extensions")), profiles: profs, jobs: jobs.NewManager(st, reg.Host), attn: newAttentionRing(),
+		mcp: mcpServers, mcpAccess: access, ncKit: kit.New(st.Path("nextcode")), providers: provs, dbs: dbx.NewService(dbStore), dbReqs: newDBRequests(), agents: mgr.Agents, settings: sets, extensions: studio.NewExtensions(st.Path("extensions")), profiles: profs, jobs: jobs.NewManager(st, reg.Host), attn: newAttentionRing(),
 		events: NewBroker(), conns: newConnRegistry(), dev: opts.Dev, devWeb: cmp.Or(opts.DevWebPort, 5173),
 		listen:       cfg.Listen,
 		statusListen: cfg.StatusListen,
@@ -596,6 +606,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
+	if s.serveMCPAccess(w, r) {
+		return
+	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		if r.URL.Path == guiViewerPath {
 			h.Set("X-Frame-Options", "SAMEORIGIN")

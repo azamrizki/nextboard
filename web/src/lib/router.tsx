@@ -57,6 +57,7 @@ export type Route =
   | { page: 'board'; projectId: string; workspaceId: string }
   | { page: 'code'; projectId: string }
   | { page: 'settings'; pane: string }
+  | { page: 'connect'; id: string }
   | { page: 'print'; kind: 'documents' | 'markdown'; docId?: string; versionId?: string }
   | { page: 'unknown' };
 
@@ -73,6 +74,8 @@ export function parseRoute(path: string): Route {
   const st = /^\/settings(?:\/([a-z-]+))?\/?$/.exec(path);
   // no pane: a phone shows the list of panes, the others open the first one
   if (st) return { page: 'settings', pane: st[1] ?? '' };
+  const connect = /^\/connect\/([^/]+)\/?$/.exec(path);
+  if (connect) return { page: 'connect', id: decodeURIComponent(connect[1]) };
   const code = /^\/p\/([^/]+)\/code\/?$/.exec(path);
   if (code) return { page: 'code', projectId: decodeURIComponent(code[1]) };
   const m = /^\/p\/([^/]+)(?:\/w\/([^/]+))?\/?$/.exec(path);

@@ -13,6 +13,7 @@ import { AgentsPane } from '../settings/AgentsPane';
 import { AppearancePane } from '../settings/AppearancePane';
 import { AppPane } from '../settings/AppPane';
 import { GeneralPane } from '../settings/GeneralPane';
+import { McpAccessPane } from '../settings/McpAccessPane';
 import { McpPane } from '../settings/McpPane';
 import { NextCodePane } from '../settings/NextCodePane';
 import { NotificationsPane } from '../settings/NotificationsPane';
@@ -37,6 +38,7 @@ const PANES: { id: string; label: string; icon: IconName; hint: string }[] = [
   { id: 'profiles', label: 'Login profiles', icon: 'user', hint: 'Several accounts per CLI' },
   { id: 'providers', label: 'API providers', icon: 'plug', hint: 'Other models through an API' },
   { id: 'mcp', label: 'MCP servers', icon: 'cpu', hint: 'Tools every agent gets' },
+  { id: 'mcp-access', label: 'MCP access', icon: 'shield', hint: 'Control NextBoard from MCP clients' },
   { id: 'skills', label: 'Skills', icon: 'book', hint: 'How-tos every agent gets' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', hint: 'When an agent needs you' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard', hint: 'Single-key board tools' },
@@ -119,6 +121,7 @@ export function SettingsPage({ pane }: { pane: string }) {
             {current.id === 'profiles' && <ProfilesPane />}
             {current.id === 'providers' && <ProvidersPane />}
             {current.id === 'mcp' && <McpPane />}
+            {current.id === 'mcp-access' && <McpAccessPane />}
             {current.id === 'skills' && <SkillsPane />}
             {current.id === 'notifications' && <NotificationsPane />}
             {current.id === 'shortcuts' && <ShortcutsPane />}

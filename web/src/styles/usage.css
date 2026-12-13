@@ -731,6 +731,200 @@
   color: var(--c-danger-300);
 }
 
+/* ---- Settings › MCP access, and the consent page /connect (docs/API-mcp-access.md) ---- */
+.access-groups {
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+}
+.access-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-2) var(--s-3);
+}
+.access-group + .access-group {
+  border-top: var(--hairline) solid var(--glass-border);
+}
+.access-group p {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--s-6);
+}
+.access-group-name {
+  font-weight: 600;
+}
+.access-secret,
+.access-url {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.access-secret {
+  padding: var(--s-2) var(--s-3);
+  border: var(--hairline) dashed var(--glass-border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-input);
+}
+.access-secret code,
+.access-url code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access-url .field-label {
+  flex: 0 0 auto;
+  width: 88px;
+  margin: 0;
+}
+.access-urls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-md);
+}
+.access-example {
+  position: relative;
+}
+.access-example pre {
+  margin: 0;
+  padding: var(--s-3);
+  padding-right: var(--s-8);
+  overflow-x: auto;
+  border-radius: var(--r-md);
+  background: var(--surface-input);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+}
+.access-example .btn {
+  position: absolute;
+  top: var(--s-1);
+  right: var(--s-1);
+}
+.access-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 0.8fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  border-top: var(--hairline) solid var(--glass-border);
+}
+.access-row.is-revoked {
+  opacity: 0.55;
+}
+.access-who {
+  min-width: 0;
+}
+.access-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 600;
+}
+.access-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+.access-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--s-2);
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--r-pill);
+  background: var(--surface-hover);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.access-chip.is-off {
+  color: var(--text-3);
+  text-decoration: line-through;
+  background: transparent;
+}
+.access-actions {
+  display: flex;
+  gap: var(--s-1);
+  min-width: 64px;
+  justify-content: flex-end;
+}
+.access-call {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) 0;
+  border-top: var(--hairline) solid var(--glass-border);
+}
+@media (max-width: 719px) {
+  .access-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .access-chips,
+  .access-scope,
+  .access-used {
+    grid-column: 1 / -1;
+  }
+  .access-actions {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .access-call {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .access-call > :nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
+.connect-page {
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: var(--s-8) var(--s-4);
+  overflow-y: auto;
+}
+.connect-card {
+  width: min(600px, 100%);
+  height: fit-content;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.connect-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.connect-logo {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-md);
+  background: var(--c-primary);
+  color: var(--text-on-primary);
+  font-weight: 600;
+  font-size: 18px;
+}
+.connect-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.connect-head p {
+  margin: 2px 0 0;
+}
+.connect-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
 /* a finger needs the whole square, even when the pill shows only the mark */
 :root[data-input='touch'] .app-header .usage-pill {
   min-width: var(--h-control-sm);

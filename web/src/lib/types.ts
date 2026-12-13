@@ -1139,6 +1139,8 @@ export type HubEvent =
   | { type: 'host'; host: HostSnapshot }
   | { type: 'credentialRequest'; id: string; state: string }
   | { type: 'sudoGrant' }
+  /** MCP access changed, or a client made a call (docs/API-mcp-access.md): fetch it again. */
+  | { type: 'mcpAccess' }
   // the database browser (docs/API-db.md)
   | { type: 'db'; connection: import('../db/types').Connection; status: import('../db/types').Status }
   | { type: 'dbRemoved'; id: string; projectId: string }

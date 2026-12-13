@@ -255,6 +255,7 @@ func (s *Server) routes() {
 	s.nextcodeRoutes(authed)
 	s.nextcodeKitRoutes(authed)
 	s.routesMCP(authed, admin)
+	s.routesMCPAccess(admin)
 	s.routesGitPreview(authed)
 	s.routesReview(authed)
 	s.routesTasks(authed)

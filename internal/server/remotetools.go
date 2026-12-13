@@ -565,14 +565,19 @@ var (
 // the tools it would list differ from those it had when the stream opened (or last notice), so a
 // client that listens (Claude Code does) lists them again without a new session.
 func (s *Server) serveToolsChanged(w http.ResponseWriter, r *http.Request, target func() (remoteTarget, bool)) {
-	sig := func() (string, bool) {
+	serveListChanged(w, r, func() (string, bool) {
 		t, ok := target()
 		if !ok {
 			return "", false
 		}
 		b, _ := json.Marshal(t.tools())
 		return string(b), true
-	}
+	})
+}
+
+// serveListChanged is an MCP event stream that sends notifications/tools/list_changed when sig
+// (the tools as they would be listed now) changes; false from sig ends it.
+func serveListChanged(w http.ResponseWriter, r *http.Request, sig func() (string, bool)) {
 	last, ok := sig()
 	if !ok {
 		http.Error(w, "gone", http.StatusNotFound)
@@ -699,8 +704,14 @@ func progressToken(req rpcRequest) json.RawMessage {
 // work every rpcProgressEvery, then the answer. Claude Code gives up on a call that says nothing
 // for 5 minutes; a progress notification starts that wait again.
 func (s *Server) serveRPCStreamed(w http.ResponseWriter, r *http.Request, t remoteTarget, req rpcRequest, tok json.RawMessage) {
+	streamAnswer(w, tok, func() map[string]any { return s.rpcAnswer(r.Context(), t, req) })
+}
+
+// streamAnswer writes answer's result: as JSON when it comes within rpcStreamAfter, else as an
+// event stream with progress notifications (for the progress token tok) until it comes.
+func streamAnswer(w http.ResponseWriter, tok json.RawMessage, answer func() map[string]any) {
 	done := make(chan map[string]any, 1)
-	go func() { done <- s.rpcAnswer(r.Context(), t, req) }()
+	go func() { done <- answer() }()
 	select {
 	case out := <-done:
 		writeJSON(w, http.StatusOK, out)
