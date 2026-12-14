@@ -321,6 +321,26 @@ export function useDismiss(open: boolean, listRef: RefObject<HTMLDivElement | nu
   }, [open, listRef, ignore]);
 }
 
+/** Where a menu opens (fixed top/right): under its trigger, right-aligned; above it when it would
+ *  overflow the bottom; left-aligned with a trigger near the left edge, so it never runs off the
+ *  screen. */
+export function menuPlacement(
+  t: { top: number; bottom: number; left: number; right: number },
+  list: { w: number; h: number },
+  view: { w: number; h: number },
+): { top: number; right: number } {
+  const gap = 6;
+  let top = t.bottom + gap;
+  if (top + list.h > view.h - gap && t.top - gap - list.h > 0) top = t.top - gap - list.h;
+  top = Math.max(gap, Math.min(top, view.h - list.h - gap));
+  let right = Math.max(gap, view.w - t.right);
+  if (view.w - right - list.w < gap) {
+    const left = Math.max(gap, Math.min(t.left, view.w - list.w - gap));
+    right = Math.max(gap, view.w - left - list.w);
+  }
+  return { top, right };
+}
+
 export function Menu({ label, icon = 'more', items, className, triggerLabel, triggerClassName, trigger }: MenuProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
@@ -333,17 +353,12 @@ export function Menu({ label, icon = 'more', items, className, triggerLabel, tri
     if (refocus) triggerRef.current?.focus();
   };
 
-  // Position under the trigger (right-aligned); flip above if it would overflow.
   useLayoutEffect(() => {
     if (!open) return;
     const t = triggerRef.current?.getBoundingClientRect();
     if (!t) return;
-    const gap = 6;
-    let top = t.bottom + gap;
-    const h = listRef.current?.offsetHeight ?? 0;
-    if (top + h > window.innerHeight - gap && t.top - gap - h > 0) top = t.top - gap - h;
-    top = Math.max(gap, Math.min(top, window.innerHeight - h - gap));
-    setPos({ top, right: Math.max(gap, window.innerWidth - t.right) });
+    const l = listRef.current;
+    setPos(menuPlacement(t, { w: l?.offsetWidth ?? 0, h: l?.offsetHeight ?? 0 }, { w: window.innerWidth, h: window.innerHeight }));
   }, [open]);
 
   // focus once positioned (a visibility:hidden list can't take focus)
